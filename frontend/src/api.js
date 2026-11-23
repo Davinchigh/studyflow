@@ -1,5 +1,8 @@
 // Every browser gets its own private workspace on the server: a random id kept in this browser.
-// Opening a link with ?workspace=<id> moves that workspace to another device.
+// Opening a link with ?workspace=<id> moves an unsaved workspace to another device; a workspace
+// saved to an account only opens for that signed-in account.
+import { authToken, forgetToken } from './auth.js';
+
 export const API = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
 const KEY = 'studyflow-workspace';
@@ -38,6 +41,26 @@ export function workspaceLink() {
   return `${window.location.origin}${window.location.pathname}?workspace=${WORKSPACE}`;
 }
 
-export function apiFetch(url, options = {}) {
-  return fetch(url, { ...options, headers: { ...(options.headers || {}), 'X-Workspace': WORKSPACE } });
+/** Point this browser at another workspace (an account's saved plan, or a fresh one) and reload. */
+export function switchWorkspace(id = newId()) {
+  try { localStorage.setItem(KEY, id); } catch { /* the reload makes a new one */ }
+  window.location.replace(`${window.location.pathname}${window.location.hash}`);
+}
+
+function send(url, options, token) {
+  const headers = { ...(options.headers || {}), 'X-Workspace': WORKSPACE };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return fetch(url, { ...options, headers });
+}
+
+export async function apiFetch(url, options = {}) {
+  const token = await authToken();
+  const response = await send(url, options, token);
+  // An expired sign-in token: fetch a fresh one once and retry.
+  if (response.status === 401 && token) {
+    forgetToken();
+    const fresh = await authToken();
+    if (fresh && fresh !== token) return send(url, options, fresh);
+  }
+  return response;
 }

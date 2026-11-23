@@ -13,3 +13,5 @@ backend/data/
 web-architecture
 website-design
 website-quality-review
+.env.local
+*.local

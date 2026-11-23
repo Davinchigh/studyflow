@@ -27,6 +27,14 @@ def _row_factory(cursor):
     return lambda values: Row(zip(names, values))
 
 
+def _open(url, **options):
+    """Connect, retrying once: a scaled-to-zero Neon compute can take a moment to wake."""
+    try:
+        return psycopg.connect(url, connect_timeout=10, prepare_threshold=None, **options)
+    except psycopg.OperationalError:
+        return psycopg.connect(url, connect_timeout=15, prepare_threshold=None, **options)
+
+
 def _translate(sql):
     sql = sql.replace("%", "%%").replace("?", "%s")
     return sql.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
@@ -51,8 +59,7 @@ class Cursor:
 class Connection:
     def __init__(self, url, schema):
         # Client-side binding: works through Neon's pooler and lets Postgres type NULL parameters.
-        self._db = psycopg.connect(url, cursor_factory=psycopg.ClientCursor, row_factory=_row_factory,
-                                   connect_timeout=10, prepare_threshold=None)
+        self._db = _open(url, cursor_factory=psycopg.ClientCursor, row_factory=_row_factory)
         self.schema = schema
         # SET LOCAL lasts for this transaction only, so a pooled server connection never
         # carries one workspace's search_path into another request.
@@ -93,10 +100,10 @@ class Connection:
 
 
 def count_workspaces(url):
-    with psycopg.connect(url, connect_timeout=10, prepare_threshold=None) as db:
+    with _open(url) as db:
         return db.execute("SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name LIKE 'ws\\_%%'").fetchone()[0]
 
 
 def workspace_exists(url, schema):
-    with psycopg.connect(url, connect_timeout=10, prepare_threshold=None) as db:
+    with _open(url) as db:
         return db.execute("SELECT 1 FROM information_schema.schemata WHERE schema_name = %s", (schema,)).fetchone() is not None

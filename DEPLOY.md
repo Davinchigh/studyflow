@@ -9,9 +9,13 @@ Deploy the API first, because the web app needs the API's address when it is bui
 
 ## How tester data works
 
-- **Private workspaces:** every browser gets its own private workspace, a random 32-character id kept in that browser. The API stores each workspace as its own SQLite file in `STUDY_DATA_DIR` (`/data` in the container) and fills it with a sample week on first visit. There are no passwords or accounts.
-- **Moving devices:** **Profile › Use on another device** copies a link containing the workspace id. Opening it on a phone shows the same plan. Anyone holding that link can see and edit that plan, so testers should keep it private.
-- **Lost links:** if a tester clears their browser data and has no copy of their link, their workspace cannot be recovered. That is acceptable for a test, but not for a real launch.
+- **Private workspaces:** every browser gets its own private workspace, a random 32-character id kept in that browser. The API stores each workspace separately (a Postgres schema when hosted, a SQLite file locally) and fills it with a sample week on first visit. No account is needed to start.
+- **Optional sign-in:** **Profile › Save your plan** creates an account (email and password, or Google) through Neon Auth and saves the current plan to it. From then on:
+  - **Other devices:** signing in on another device opens the same plan.
+  - **Locked to the account:** the API only opens a saved plan for its owner. Each request carries a short-lived token, which the API checks against Neon Auth's public keys (`NEON_AUTH_URL`).
+  - **Signing out:** the browser starts a fresh plan. Anyone who later opens the saved plan's id without signing in sees "Sign in to open it".
+- **Moving devices without an account:** **Profile › Use on another device** copies a link containing the workspace id, for plans not saved to an account. Anyone holding that link can see and edit that plan, so testers should keep it private.
+- **Lost plans:** an unsaved plan cannot be recovered once its browser data is cleared. A saved plan can, by signing in again.
 - **Limits:**
   - **`MAX_WORKSPACES`:** caps how many workspaces can be created (default 1000). After that, new visitors see "StudyFlow's test is full right now".
   - **`RATE_LIMIT_PER_MINUTE`:** caps requests per IP address (default 240).
@@ -22,6 +26,10 @@ Deploy the API first, because the web app needs the API's address when it is bui
 - **Web app:** Vercel project `studyflow`, root `frontend`, at https://studyflow-kappa-ashen.vercel.app
 - **API:** Vercel project `studyflow-api`, root `backend` (FastAPI preset), at https://studyflow-api-eight.vercel.app
 - **Database:** Neon Postgres, free plan, project `studyflow` (aws-us-east-1). The API reads it from `DATABASE_URL`, using the pooled connection string.
+- **Sign-in:** Neon Auth (Managed Better Auth) on the same Neon branch, with email and password plus Google. The web app reads its base URL from `VITE_NEON_AUTH_URL`, and the API from `NEON_AUTH_URL`. The site's address is on Neon Auth's trusted-domains list. Accounts are linked to plans in the `public.accounts` table.
+- **Before a wider launch:**
+  - **Google sign-in:** it uses Neon's shared Google credentials, which Neon intends for development. Set up your own Google OAuth app.
+  - **Auth emails:** they use Neon's shared sender. Add your own SMTP if you turn on email verification or password reset.
 
 Both Vercel projects redeploy on every push to `main`. With `DATABASE_URL` set, each workspace is its own Postgres schema (`ws_<id>`) instead of a SQLite file. Without it, the API falls back to SQLite files, as in local development.
 

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.1.0",
+    "@neon/neon-js": "0.10.2",
     "@react-three/fiber": "^9.8.2",
     "@shadergradient/react": "^2.4.20",
     "camera-controls": "^2.10.1",

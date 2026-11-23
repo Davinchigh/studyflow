@@ -868,3 +868,33 @@ button.agenda-main:hover { background: var(--fill); }
   .block-picker button { padding: 0 6px; }
 }
 .test-note { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }
+
+/* Optional sign-in: profile menu entries, the locked-plan banner and the account dialog. */
+.menu-item-accent { color: var(--signal); }
+.menu-item-accent svg { color: var(--signal); }
+.menu-note { margin-top: -6px; padding: 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.account-status { display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; color: var(--done); font-size: 14px; font-weight: 600; }
+.account-status svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.account-status span { display: grid; gap: 2px; min-width: 0; }
+.account-status small { overflow: hidden; color: var(--muted); font-size: 12.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.banner-locked { color: var(--ink); background: color-mix(in srgb, var(--fill) 70%, var(--glass-thick)); border-radius: var(--radius); }
+.banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-dialog { width: min(420px, 100%); }
+.account-lede { margin: -6px 0 2px; color: var(--ink-2); font-size: 14.5px; line-height: 1.5; }
+.account-google { justify-content: center; gap: 10px; width: 100%; }
+.google-mark { width: 18px; height: 18px; }
+.account-or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.account-or::before, .account-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.account-hint { color: var(--muted); font-size: 12px; font-weight: 500; }
+.account-error { border-radius: var(--radius-sm); }
+.account-actions { align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.account-switch { padding: 6px 0; color: var(--ink-2); background: none; border: 0; font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.account-switch:hover { color: var(--ink); }
+.account-fine { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+@media (max-width: 520px) {
+  .banner-locked { flex-direction: column; align-items: stretch; }
+  .account-actions { flex-direction: column-reverse; align-items: stretch; }
+}
+/* A plan saved to an account, opened while signed out: show only the way in. */
+.main.is-locked > :not(.banner-locked):not(h1) { display: none; }
+.main.is-locked .banner-locked { flex-direction: column; align-items: flex-start; gap: 14px; max-width: 520px; margin: 12vh auto 0; padding: 26px; font-size: 16px; }

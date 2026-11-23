@@ -3,14 +3,16 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import {
   CalendarClock, CalendarDays, CalendarRange, History, ChartNoAxesColumn, Check, ChevronDown, ListChecks, Moon, Pause,
-  Link2, MapPin, Pencil, Play, Plus, RotateCcw, Search, Sun, Timer, Trash2, X,
+  CircleCheck, CloudUpload, Link2, LogOut, MapPin, Pencil, Play, Plus, RotateCcw, Search, Sun, Timer, Trash2, X,
 } from 'lucide-react';
 import '@fontsource-variable/archivo/wdth.css';
 import './styles.css';
 import Schedule from './Schedule.jsx';
 import Assistant from './Assistant.jsx';
 import { useReminders } from './reminders.js';
-import { API, apiFetch, workspaceLink } from './api.js';
+import { API, apiFetch, switchWorkspace, workspaceLink } from './api.js';
+import { authClient, currentUser, forgetToken } from './auth.js';
+import AccountDialog, { CLAIM_PENDING } from './AccountDialog.jsx';
 
 const EMPTY_INSIGHTS = {
   completion_rate: 0,
@@ -145,6 +147,11 @@ function App() {
   const [showDone, setShowDone] = useState(false);
   const [logoPlaying, setLogoPlaying] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  // Optional sign-in: user is the signed-in account; saved means this plan belongs to it.
+  const [account, setAccount] = useState({ user: null, saved: false, checked: !authClient });
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountNote, setAccountNote] = useState('');
+  const [locked, setLocked] = useState(false);
   const [agenda, setAgenda] = useState([]);
   const [events, setEvents] = useState([]);
   const reminders = useReminders({ agenda, events, tasks });
@@ -164,7 +171,9 @@ function App() {
     setRefreshing(true);
     try {
       const [taskRes, insightRes, agendaRes, eventRes] = await Promise.all([apiFetch(`${API}/tasks`), apiFetch(`${API}/insights`), apiFetch(`${API}/agenda?days=14`), apiFetch(`${API}/events`)]);
+      if (taskRes.status === 403) { setLocked(true); setApiOnline(true); setError(''); return; }
       if (!taskRes.ok || !insightRes.ok) throw new Error('Planner request failed');
+      setLocked(false);
       const nextTasks = await taskRes.json();
       const nextInsights = await insightRes.json();
       const nextAgenda = agendaRes.ok ? await agendaRes.json() : [];
@@ -193,6 +202,61 @@ function App() {
   }
 
   useEffect(() => { refresh(); }, []);
+
+  async function loadAccount() {
+    const user = await currentUser();
+    let saved = false;
+    if (user) {
+      try {
+        const response = await apiFetch(`${API}/account`);
+        if (response.ok) saved = (await response.json()).saved;
+      } catch { /* shown as not saved */ }
+    }
+    setAccount({ user, saved, checked: true });
+    return { user, saved };
+  }
+
+  // Save this browser's plan to the signed-in account, or open the plan the account already has.
+  async function claimPlan() {
+    const response = await apiFetch(`${API}/account/claim`, { method: 'POST' });
+    if (response.status === 409) { switchWorkspace(); return; }
+    if (!response.ok) throw new Error('claim failed');
+    const result = await response.json();
+    if (result.switched) { switchWorkspace(result.workspace); return; }
+    setLocked(false);
+    setAccount((current) => ({ ...current, saved: true }));
+    setAccountNote('Plan saved to your account. Sign in on any device to open it.');
+    await refresh();
+  }
+
+  async function afterSignIn() {
+    const { user } = await loadAccount();
+    if (!user) throw new Error('Signed in, but no session came back. Please try again.');
+    setAccountOpen(false);
+    try {
+      await claimPlan();
+    } catch {
+      setError('You’re signed in, but your plan could not be saved. Open Profile and choose “Save this plan to your account”.');
+    }
+  }
+
+  async function signOutAccount() {
+    if (!window.confirm('Sign out? Your plan stays saved to your account. This browser will start a fresh plan.')) return;
+    try { await authClient.signOut(); } catch { /* the fresh workspace below still locks this browser out */ }
+    forgetToken();
+    switchWorkspace();
+  }
+
+  useEffect(() => {
+    if (!authClient) return;
+    loadAccount().then(({ user, saved }) => {
+      // Back from Google sign-in: finish saving the plan.
+      if (user && !saved && localStorage.getItem(CLAIM_PENDING)) {
+        localStorage.removeItem(CLAIM_PENDING);
+        claimPlan().catch(() => setError('Signed in, but the plan could not be saved. Please try again from Profile.'));
+      }
+    });
+  }, []);
 
   useEffect(() => {
     const tick = window.setInterval(() => setNow(new Date()), 15_000);
@@ -609,17 +673,25 @@ function App() {
               {profileSaved && <span className="profile-saved" role="status">Name saved on this device.</span>}
               <hr/>
               <button className="menu-item" type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun/> : <Moon/>} {theme === 'dark' ? 'Light' : 'Dark'} mode</button>
-              <button className="menu-item" type="button" onClick={async () => { try { await navigator.clipboard.writeText(workspaceLink()); setLinkCopied(true); } catch { window.prompt('Open this link on your other device:', workspaceLink()); } }}><Link2/> {linkCopied ? 'Link copied' : 'Use on another device'}</button>
-              {linkCopied && <span className="profile-saved" role="status">Open the link on your phone or laptop to see this same plan. Keep it private: anyone with it can see and edit your plan.</span>}
+              {authClient && account.checked && (account.user && account.saved
+                ? <div className="account-status"><CircleCheck aria-hidden="true"/><span>Saved to your account<small>{account.user.email}</small></span></div>
+                : <button className="menu-item menu-item-accent" type="button" onClick={() => { setOpenMenu(null); if (account.user) claimPlan().catch(() => setError('Could not save your plan. Please try again.')); else setAccountOpen('create'); }}><CloudUpload/> {account.user ? 'Save this plan to your account' : 'Save your plan'}</button>)}
+              {authClient && !account.user && account.checked && <span className="menu-note">Sign in to keep this plan and open it on any device.</span>}
+              {!(account.user && account.saved) && <button className="menu-item" type="button" onClick={async () => { try { await navigator.clipboard.writeText(workspaceLink()); setLinkCopied(true); } catch { window.prompt('Open this link on your other device:', workspaceLink()); } }}><Link2/> {linkCopied ? 'Link copied' : 'Use on another device'}</button>}
+              {linkCopied && !(account.user && account.saved) && <span className="profile-saved" role="status">Open the link on your phone or laptop to see this same plan. Keep it private: anyone with it can see and edit your plan.</span>}
+              {account.user && account.saved && <span className="menu-note">Sign in on your phone or laptop to open this plan there.</span>}
               <button className="menu-item" type="button" onClick={resetDemo}><RotateCcw/> Load a sample week</button>
+              {account.user && <button className="menu-item" type="button" onClick={signOutAccount}><LogOut/> Sign out</button>}
             </form>}
           </div>
         </div>
       </div>
     </header>
 
-    <main className="main" id="main-content" tabIndex="-1">
+    <main className={`main ${locked ? 'is-locked' : ''}`} id="main-content" tabIndex="-1">
       <h1 className="sr-only">StudyFlow, {sectionName}. Signed in as {profileName}</h1>
+      {locked && <div className="banner banner-locked" role="alert"><span>This plan is saved to an account. Sign in to open it.</span><span className="banner-actions"><button className="button button-ink" type="button" onClick={() => setAccountOpen('signin')}>Sign in</button><button className="button button-quiet" type="button" onClick={() => switchWorkspace()}>Start a new plan</button></span></div>}
+      {accountNote && <div className="banner banner-ok" role="status"><span>{accountNote}</span><button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setAccountNote('')}><X/></button></div>}
       {error && <div className="banner banner-error" role="alert" aria-live="assertive" aria-atomic="true"><span>{error}</span><button className="button button-quiet" type="button" onClick={refresh} disabled={refreshing}>{refreshing ? 'Retrying…' : 'Retry'}</button></div>}
 
       {nextClass && <a className={`next-up ${currentClass ? 'is-live' : ''} kind-${nextClass.kind}`} href="#schedule">
@@ -770,6 +842,7 @@ function App() {
       <footer className="footer"><span>© {now.getFullYear()} StudyFlow · Built by Benedict Frimpong Boateng</span><span className="test-note">Test version. Your plan is private to this browser; please don’t add sensitive personal information.</span><span className="shortcuts">Press <kbd>N</kbd> for a new task, <kbd>/</kbd> to search</span></footer>
     </main>
 
+    {accountOpen && <AccountDialog initialMode={accountOpen} onClose={() => setAccountOpen(false)} onSignedIn={afterSignIn}/>}
     {modal && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && closeModal()}><form className="modal" ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="dialog-heading" onSubmit={submitTask}>
       <div className="modal-head"><h2 id="dialog-heading">{editingTask ? 'Edit task' : 'New task'}</h2><button type="button" className="icon-button" aria-label="Close" onClick={closeModal}><X/></button></div>
       <label htmlFor="task-title">Task<input id="task-title" autoFocus required minLength="2" maxLength="120" placeholder="Review lecture notes" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })}/></label>
@@ -782,7 +855,7 @@ function App() {
       {dialogError && <div className="banner banner-error" role="alert" aria-live="assertive" aria-atomic="true">{dialogError}</div>}
       <div className="modal-actions">{editingTask && <button type="button" className="button button-quiet button-delete" onClick={() => { const id = editingTask.id; closeModal(); deleteTask(id); }}><Trash2/> Delete</button>}<button type="button" className="button button-quiet" onClick={closeModal}>Cancel</button><button className="button button-ink" disabled={saving}>{saving ? 'Saving…' : editingTask ? 'Save changes' : 'Add task'}</button></div>
     </form></div>}
-    <Assistant api={API} onChanged={refresh}/>
+    {!locked && <Assistant api={API} onChanged={refresh}/>}
     {reminders.toasts.length > 0 && <div className="toasts" role="region" aria-label="Reminders">{reminders.toasts.map((toast) => <div key={toast.key} className={`toast kind-${toast.kind}`} role="status">
       <span className="toast-dot" aria-hidden="true"/>
       <div><b>{toast.title}</b><span>{toast.body}</span></div>

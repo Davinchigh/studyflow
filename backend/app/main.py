@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from collections import defaultdict, deque
 from pathlib import Path
 import json
+import logging
 import re
 import sqlite3
 import os
@@ -15,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import planner
+from . import auth, planner
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 # Single-database path, used by local scripts and tests that call the functions directly.
@@ -29,6 +30,7 @@ RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "240"))
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 WORKSPACE_ID = re.compile(r"^[a-f0-9]{32}$")
 
+logger = logging.getLogger("studyflow")
 app = FastAPI(title="Study Planner API", version="1.1.0")
 current_db = ContextVar("current_db", default=DB_PATH)
 _ready = set()
@@ -215,6 +217,46 @@ def _workspace_db(workspace: str):
         return path
 
 
+# Accounts: which signed-in user owns which workspace. Lives beside the workspaces
+# (Postgres "public" schema, or the main SQLite file locally).
+ACCOUNTS_DB = "public" if DATABASE_URL else DB_PATH
+OWNER_TTL_SECONDS = 30
+current_user = ContextVar("current_user", default=None)
+_owners = {}
+_owners_lock = threading.Lock()
+_accounts_ready = False
+
+
+def _accounts():
+    global _accounts_ready
+    db = database(ACCOUNTS_DB)
+    if not _accounts_ready:
+        with db as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS accounts (
+                user_id TEXT PRIMARY KEY,
+                workspace TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            )""")
+        _accounts_ready = True
+        db = database(ACCOUNTS_DB)
+    return db
+
+
+def _owner(workspace: str):
+    """The user id that owns this workspace, or None. Cached briefly per server instance."""
+    now = time.monotonic()
+    with _owners_lock:
+        cached = _owners.get(workspace)
+        if cached and now - cached[1] < OWNER_TTL_SECONDS:
+            return cached[0]
+    with _accounts() as db:
+        row = db.execute("SELECT user_id FROM accounts WHERE workspace=?", (workspace,)).fetchone()
+    owner = row["user_id"] if row else None
+    with _owners_lock:
+        _owners[workspace] = (owner, now)
+    return owner
+
+
 @app.middleware("http")
 async def workspace_scope(request: Request, call_next):
     path = request.url.path
@@ -225,13 +267,25 @@ async def workspace_scope(request: Request, call_next):
     workspace = request.headers.get("x-workspace", "").lower()
     if not WORKSPACE_ID.match(workspace):
         return JSONResponse({"detail": "Missing or invalid workspace id."}, status_code=400)
+    try:
+        user = auth.user_from_header(request.headers.get("authorization", ""))
+    except auth.InvalidToken as error:
+        logger.warning("Rejected sign-in token: %s", error)
+        return JSONResponse({"detail": "Your sign-in has expired. Please sign in again.", "code": "signed_out"}, status_code=401)
+    # A plan saved to an account opens only for that account. Claiming handles its own checks.
+    if path != "/api/account/claim":
+        owner = _owner(workspace)
+        if owner and owner != user:
+            return JSONResponse({"detail": "This plan is saved to an account. Sign in to open it.", "code": "owned"}, status_code=403)
     db_path = _workspace_db(workspace)
     if db_path is None:
         return JSONResponse({"detail": "StudyFlow's test is full right now. Please try again later."}, status_code=503)
     token = current_db.set(db_path)
+    user_token = current_user.set(user)
     try:
         return await call_next(request)
     finally:
+        current_user.reset(user_token)
         current_db.reset(token)
 
 
@@ -240,7 +294,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-Workspace"],
+    allow_headers=["Content-Type", "X-Workspace", "Authorization"],
 )
 
 
@@ -264,6 +318,36 @@ class FocusSessionCreate(BaseModel):
 
 def task_dict(row):
     return {**dict(row), "completed": bool(row["completed"])}
+
+
+@app.get("/api/account")
+def account(request: Request):
+    """Whether sign-in is available, and whether this plan is saved to the signed-in account."""
+    workspace = request.headers.get("x-workspace", "").lower()
+    user = current_user.get()
+    return {"sign_in_available": auth.enabled(), "signed_in": user is not None,
+            "saved": user is not None and _owner(workspace) == user}
+
+
+@app.post("/api/account/claim")
+def claim_workspace(request: Request):
+    """Save the current plan to the signed-in account, or return the plan the account already has."""
+    user = current_user.get()
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to save your plan.")
+    workspace = request.headers.get("x-workspace", "").lower()
+    with _accounts() as db:
+        mine = db.execute("SELECT workspace FROM accounts WHERE user_id=?", (user,)).fetchone()
+        if mine:
+            return {"workspace": mine["workspace"], "switched": mine["workspace"] != workspace}
+        taken = db.execute("SELECT user_id FROM accounts WHERE workspace=?", (workspace,)).fetchone()
+        if taken:
+            raise HTTPException(status_code=409, detail="This plan already belongs to another account.")
+        db.execute("INSERT INTO accounts(user_id,workspace,created_at) VALUES(?,?,?)",
+                   (user, workspace, datetime.now(timezone.utc).isoformat()))
+    with _owners_lock:
+        _owners[workspace] = (user, time.monotonic())
+    return {"workspace": workspace, "switched": False}
 
 
 @app.get("/api/health")
