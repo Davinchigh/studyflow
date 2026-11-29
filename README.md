@@ -4,7 +4,9 @@
 
 StudyFlow helps a student see what is due, how much estimated work remains, and which task to start next. A focus timer records completed study blocks separately from estimates, so progress insights distinguish planned effort from time actually spent.
 
-> Portfolio project built with React, React Three Fiber (three.js), ShaderGradient, FastAPI, SQLite, and Docker Compose. The 3D layers are lazy-loaded with CSS fallbacks. Ready for a tester deployment: each browser gets a private workspace, with no accounts. See [DEPLOY.md](DEPLOY.md).
+**Live test version:** https://studyflow-kappa-ashen.vercel.app
+
+> Portfolio project built with React, React Three Fiber (three.js), ShaderGradient and FastAPI. Hosted on Vercel with Neon Postgres; runs locally on SQLite or with Docker Compose. Each browser gets a private workspace, and signing in is optional. The 3D layers are lazy-loaded with CSS fallbacks. See [DEPLOY.md](DEPLOY.md).
 
 ## The story
 
@@ -29,14 +31,17 @@ Students often have assignments spread across subjects and deadlines, but a task
 
 ```mermaid
 flowchart LR
-    U[Student] -->|uses| W[React + Vite web app]
-    W -->|HTTP JSON /api/*| A[FastAPI service]
-    A -->|SQL queries| D[(SQLite database)]
-    W -->|task CRUD, timer, insights| U
-    A -->|validated tasks and aggregated metrics| W
+    U[Student] --> W[React + Vite web app]
+    W -->|HTTPS JSON /api/*<br/>X-Workspace header| A[FastAPI service]
+    W -->|optional sign-in| N[Neon Auth]
+    A -->|hosted: one schema per workspace| P[(Neon Postgres)]
+    A -->|local: one file per workspace| S[(SQLite)]
+    A -->|checks sign-in tokens| N
 ```
 
-The frontend owns interaction and presentation. FastAPI validates requests and exposes task, session, insight, and health endpoints. SQLite stores tasks and completed focus sessions. The focus timer submits a session only when it reaches completion; a unique session key makes a retry safe from duplicate recording. Insights combine task state with recorded sessions while keeping estimated workload and actual focus time as different measures.
+The frontend owns interaction and presentation. FastAPI validates requests. When `DATABASE_URL` is set, each workspace is its own Postgres schema; otherwise it is its own SQLite file. A small adapter (`backend/app/pg.py`) lets the same queries run on both. The focus timer submits a session only when it reaches completion, and a unique session key makes a retry safe from duplicate recording. Insights keep estimated workload and recorded focus time as different measures.
+
+A new visitor's first page load sends several requests at once. On Postgres, setup takes an advisory lock first, then checks whether the schema exists, creates it only if needed and only then switches to it. If two requests still collide, it retries in a new transaction and logs a warning.
 
 ## Run it locally
 
@@ -105,19 +110,25 @@ npm run dev
 | `POST` | `/api/demo/reset` | Replace all data with a sample week dated relative to today |
 | `GET` | `/api/health` | Check API availability |
 
+## Tests
+
+```bash
+cd backend
+python -m unittest discover -s tests
+```
+
+These cover workspace setup, sample data, separation between workspaces, the main task, focus session and study planning routes, calendar parsing, saved-plan access, claiming a plan, the rate limit and error handling. Sign-in token verification itself, the plain-text assistant and the web app have no automated tests yet.
+
+Locally the tests run on SQLite and the three Postgres tests are skipped. GitHub Actions runs the suite twice, once with a real Postgres so those tests run, and also builds the web app and the API's Docker image. A Postgres service in CI is not the same as Neon's connection pooler.
+
 ## Security boundary
 
-The app has no login or per-user authorization. Compose binds its ports to localhost and the API container runs as a non-root user, but those controls do not make this a public service. Keep it on localhost and use sample data. A public deployment would need authentication and per-user authorization, HTTPS, request limits, and production security headers. See [REVIEW.md](./REVIEW.md) for the design, accessibility, security, and verification review.
+- **Workspaces:** a random 32-character id kept in the browser. Until a plan is saved to an account, anyone holding that id can open and change it.
+- **Saved plans:** after optional sign-in, the API verifies the Neon Auth token and opens a saved plan only for its owner.
+- **Limits:** a per-address request limit (counted per server instance), a cap on the number of workspaces, request validation and a 2 MB limit on calendar imports.
 
-## Implementation and verification
+This is a test version. Use sample data. See [DEPLOY.md](DEPLOY.md) for what is needed before a wider launch. [REVIEW.md](./REVIEW.md) records an earlier design, accessibility and security review.
 
-- React frontend built with Vite; Python API built with FastAPI; SQLite persistence.
-- Docker Compose development setup and GitHub Actions build workflow.
-- The production frontend build completed successfully, and the backend module passed a Python syntax parse.
-- A full timer-length session and live persistence through a rebuilt API were not exercised in the latest focus-session iteration. Review the verification notes in [REVIEW.md](./REVIEW.md) for the full scope and limitations.
+## Demo guide
 
-## How to present it
-
-Describe the work in terms of the decisions you can explain: how task estimates feed the upcoming workload, why recorded focus time is stored separately, how session retries avoid duplicate records, and how the single-user security boundary shaped the local-only setup. Do not claim user research, deployment, or impact metrics that have not been measured.
-
-For a short walkthrough, use [the portfolio demo guide](./docs/PORTFOLIO_DEMO.md).
+For a short walkthrough, see [the portfolio demo guide](./docs/PORTFOLIO_DEMO.md).

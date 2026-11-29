@@ -22,3 +22,51 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t studyflow-api ./backend
+
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+        working-directory: backend
+      - run: python -m unittest discover -s tests
+        working-directory: backend
+
+  backend-tests-postgres:
+    # Same tests with a real Postgres, so test_postgres_setup.py runs instead of skipping.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: studyflow
+          POSTGRES_PASSWORD: studyflow
+          POSTGRES_DB: studyflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U studyflow -d studyflow_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://studyflow:studyflow@localhost:5432/studyflow_test
+      STUDYFLOW_REQUIRE_POSTGRES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+        working-directory: backend
+      - run: python -m unittest discover -s tests -v
+        working-directory: backend
+      - name: Diagnostic, does the suspected cause reproduce? (never fails the job)
+        run: python -m unittest -v tests.test_postgres_setup.PostgresSetupTests.test_why_the_original_lock_did_not_help
+        working-directory: backend
+        continue-on-error: true
+        env:
+          STUDYFLOW_PROBE: "1"

@@ -2,7 +2,7 @@
 
 StudyFlow is two parts:
 
-- **API** (`backend/`): FastAPI plus SQLite, packaged by `backend/Dockerfile`.
+- **API** (`backend/`): FastAPI with Postgres when `DATABASE_URL` is set, otherwise SQLite. `backend/Dockerfile` packages it.
 - **Web app** (`frontend/`): static files built by Vite (`npm run build` produces `frontend/dist`).
 
 Deploy the API first, because the web app needs the API's address when it is built.
@@ -70,7 +70,7 @@ Then set the API's `ALLOWED_ORIGINS` to the web app's final address and redeploy
 
 ## Known limits of the test version
 
-- **No accounts:** a workspace link is the only key to a plan.
-- **SQLite on one server:** fine for a test group. Moving to a managed database such as Postgres is the step before a wider launch.
+- **Unsaved plans:** until a plan is saved to an account, its workspace link is the only key to it.
 - **Rate limits in memory:** they reset when the API restarts and are counted per server instance.
+- **Free hosting:** the database can take a moment to wake after being idle.
 - **The assistant is rule-based:** it is a command reader, not an AI model, and it says so.

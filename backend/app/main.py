@@ -39,19 +39,20 @@ _hits = defaultdict(deque)
 _hits_lock = threading.Lock()
 
 
-def connect(path=None):
+def connect(path=None, setup=False):
+    """setup=True (Postgres only): leave search_path unset so the caller can lock first."""
     target = path or current_db.get()
     if DATABASE_URL:
         from .pg import Connection
-        return Connection(DATABASE_URL, target)
+        return Connection(DATABASE_URL, target, use_schema=not setup)
     db = sqlite3.connect(target)
     db.row_factory = sqlite3.Row
     return db
 
 
 @contextmanager
-def database(path=None):
-    db = connect(path)
+def database(path=None, setup=False):
+    db = connect(path, setup)
     try:
         yield db
         db.commit()
@@ -62,13 +63,41 @@ def database(path=None):
         db.close()
 
 
-def initialize(path=DB_PATH):
+def _setup_conflicts():
+    """Errors meaning another request created the same Postgres objects at the same moment."""
+    if not DATABASE_URL:
+        return ()
+    from psycopg import errors
+    return (errors.UniqueViolation, errors.DuplicateSchema, errors.DuplicateTable)
+
+
+def initialize(path=DB_PATH, attempts=3):
+    """Create and seed a workspace on first use, safe against simultaneous first requests.
+
+    A new visitor's first page load sends several requests at once. pg.Connection.ensure_schema
+    serialises them (see its docstring for why the lock comes first). The retry is a backstop:
+    a new transaction sees what another request committed. It is logged as a warning, so if it
+    ever fires in production the locking has a gap worth investigating.
+    """
+    conflicts = _setup_conflicts()
+    for attempt in range(1, attempts + 1):
+        try:
+            return _create_workspace(path)
+        except conflicts:
+            if attempt == attempts:
+                raise
+            logger.warning("Workspace setup collided with another request; retrying (%s)", attempt, exc_info=True)
+            time.sleep(0.1 * attempt)
+
+
+def _create_workspace(path):
     if not DATABASE_URL:
         path.parent.mkdir(parents=True, exist_ok=True)
-    with database(path) as db:
+    # One transaction: the lock is held until commit, so a second request cannot see the
+    # schema before its tables and seed data exist, and cannot seed it twice.
+    with database(path, setup=True) as db:
         if DATABASE_URL:
-            db.lock(path)
-            db.create_schema()
+            db.ensure_schema()
         db.execute("""CREATE TABLE IF NOT EXISTS study_tasks (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT NOT NULL,
@@ -229,17 +258,20 @@ _accounts_ready = False
 
 def _accounts():
     global _accounts_ready
-    db = database(ACCOUNTS_DB)
     if not _accounts_ready:
-        with db as conn:
+        # Every request reaches this first, so on a fresh database several instances can create
+        # the table at once; CREATE TABLE IF NOT EXISTS alone can then hit a duplicate-key error.
+        with database(ACCOUNTS_DB, setup=True) as conn:
+            if DATABASE_URL:
+                conn.lock("studyflow:accounts")
+                conn.use_schema()
             conn.execute("""CREATE TABLE IF NOT EXISTS accounts (
                 user_id TEXT PRIMARY KEY,
                 workspace TEXT NOT NULL UNIQUE,
                 created_at TEXT NOT NULL
             )""")
         _accounts_ready = True
-        db = database(ACCOUNTS_DB)
-    return db
+    return database(ACCOUNTS_DB)
 
 
 def _owner(workspace: str):
@@ -259,6 +291,16 @@ def _owner(workspace: str):
 
 @app.middleware("http")
 async def workspace_scope(request: Request, call_next):
+    # An unhandled error would be answered outside the CORS middleware, and the browser would
+    # then report a CORS block that hides the real failure. Answer it here instead.
+    try:
+        return await _scoped_request(request, call_next)
+    except Exception:
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse({"detail": "StudyFlow hit a server error. Please try again."}, status_code=500)
+
+
+async def _scoped_request(request: Request, call_next):
     path = request.url.path
     if request.method == "OPTIONS" or not path.startswith("/api/") or path == "/api/health":
         return await call_next(request)
@@ -343,8 +385,15 @@ def claim_workspace(request: Request):
         taken = db.execute("SELECT user_id FROM accounts WHERE workspace=?", (workspace,)).fetchone()
         if taken:
             raise HTTPException(status_code=409, detail="This plan already belongs to another account.")
-        db.execute("INSERT INTO accounts(user_id,workspace,created_at) VALUES(?,?,?)",
-                   (user, workspace, datetime.now(timezone.utc).isoformat()))
+        # A simultaneous claim (a double click, or two tabs) may insert first: read what won
+        # instead of failing on the unique key.
+        inserted = db.execute("INSERT INTO accounts(user_id,workspace,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+                              (user, workspace, datetime.now(timezone.utc).isoformat())).rowcount
+        if not inserted:
+            mine = db.execute("SELECT workspace FROM accounts WHERE user_id=?", (user,)).fetchone()
+            if mine:
+                return {"workspace": mine["workspace"], "switched": mine["workspace"] != workspace}
+            raise HTTPException(status_code=409, detail="This plan already belongs to another account.")
     with _owners_lock:
         _owners[workspace] = (user, time.monotonic())
     return {"workspace": workspace, "switched": False}

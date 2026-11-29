@@ -57,16 +57,40 @@ class Cursor:
 
 
 class Connection:
-    def __init__(self, url, schema):
+    def __init__(self, url, schema, use_schema=True):
         # Client-side binding: works through Neon's pooler and lets Postgres type NULL parameters.
         self._db = _open(url, cursor_factory=psycopg.ClientCursor, row_factory=_row_factory)
         self.schema = schema
+        if use_schema:
+            self.use_schema()
+
+    def use_schema(self):
         # SET LOCAL lasts for this transaction only, so a pooled server connection never
         # carries one workspace's search_path into another request.
-        self._db.execute(f'SET LOCAL search_path TO "{schema}"')
+        self._db.execute(f'SET LOCAL search_path TO "{self.schema}"')
 
-    def create_schema(self):
-        self._db.execute(f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"')
+    def ensure_schema(self):
+        """Create this workspace's schema if it is missing, then switch to it.
+
+        Several first requests for a new workspace can arrive at once. The order matters:
+        the lock must come before anything names the schema. The likely cause of the production
+        duplicate-schema error (checked by tests/test_postgres_setup.py, not yet seen on Neon):
+        with search_path already set to a schema that does not exist yet, Postgres resolves
+        the path while parsing the lock statement and caches "no such schema" for this backend.
+        Waiting for an advisory lock does not refresh that cache, so after the winner commits,
+        CREATE SCHEMA IF NOT EXISTS trusts the stale answer and fails on pg_namespace's
+        unique index.
+
+        So: take the lock with the default search_path, check pg_namespace with an ordinary
+        query (which reads a fresh snapshot, not the cache), create only if absent, and set
+        search_path last. Connect with use_schema=False to use this.
+        """
+        self.lock(self.schema)
+        exists = self._db.execute("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = %s",
+                                  (self.schema,)).fetchone()
+        if not exists:
+            self._db.execute(f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"')
+        self.use_schema()
 
     def execute(self, sql, params=()):
         match = _INSERT.match(sql)
@@ -86,8 +110,8 @@ class Connection:
                          f"COALESCE((SELECT MAX(id) FROM {table}), 0) + 1, false)")
 
     def lock(self, key):
-        """Serialise first-time setup of one workspace across concurrent requests."""
-        self._db.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (key,))
+        """Serialise first-time setup across concurrent requests, until this transaction ends."""
+        self._db.execute("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(%s))", (key,))
 
     def commit(self):
         self._db.commit()
