@@ -6,7 +6,7 @@ StudyFlow helps a student see what is due, how much estimated work remains, and 
 
 **Live test version:** https://studyflow-kappa-ashen.vercel.app
 
-> Portfolio project built with React, React Three Fiber (three.js), ShaderGradient and FastAPI. Hosted on Vercel with Neon Postgres; runs locally on SQLite or with Docker Compose. Each browser gets a private workspace, and signing in is optional. The 3D layers are lazy-loaded with CSS fallbacks. See [DEPLOY.md](DEPLOY.md).
+> Portfolio project built with React, React Three Fiber (three.js), ShaderGradient and FastAPI. Hosted on Vercel with Neon Postgres; runs locally on SQLite or with Docker Compose. Each browser gets a private workspace, and signing in is optional. The 3D layers are lazy-loaded with CSS fallbacks. See [DEPLOY.md](docs/DEPLOY.md).
 
 ## The story
 
@@ -127,8 +127,12 @@ Locally the tests run on SQLite and the three Postgres tests are skipped. GitHub
 - **Saved plans:** after optional sign-in, the API verifies the Neon Auth token and opens a saved plan only for its owner.
 - **Limits:** a per-address request limit (counted per server instance), a cap on the number of workspaces, request validation and a 2 MB limit on calendar imports.
 
-This is a test version. Use sample data. See [DEPLOY.md](DEPLOY.md) for what is needed before a wider launch. [REVIEW.md](./REVIEW.md) records an earlier design, accessibility and security review.
+This is a test version. Use sample data. See [DEPLOY.md](docs/DEPLOY.md) for what is needed before a wider launch. [REVIEW.md](docs/REVIEW.md) records an earlier design, accessibility and security review.
 
 ## Demo guide
 
 For a short walkthrough, see [the portfolio demo guide](./docs/PORTFOLIO_DEMO.md).
+
+---
+
+Built by [Benedict Frimpong Boateng](https://benedict-frimpong-boateng.vercel.app), with AI coding assistants (Claude Code) helping with parts of the implementation and review. Design decisions, testing and verification are mine.
