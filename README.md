@@ -6,6 +6,8 @@ StudyFlow helps a student see what is due, how much estimated work remains, and 
 
 **Live test version:** https://studyflow-kappa-ashen.vercel.app
 
+![StudyFlow's Now screen in dark mode: the next task, a 25 minute focus timer and the week's study totals](docs/screenshot.webp)
+
 > Portfolio project built with React, React Three Fiber (three.js), ShaderGradient and FastAPI. Hosted on Vercel with Neon Postgres; runs locally on SQLite or with Docker Compose. Each browser gets a private workspace, and signing in is optional. The 3D layers are lazy-loaded with CSS fallbacks. See [DEPLOY.md](docs/DEPLOY.md).
 
 ## The story
