@@ -17,7 +17,8 @@ Deploy the API first, because the web app needs the API's address when it is bui
 - **Moving devices without an account:** **Profile › Use on another device** copies a link containing the workspace id, for plans not saved to an account. Anyone holding that link can see and edit that plan, so testers should keep it private.
 - **Lost plans:** an unsaved plan cannot be recovered once its browser data is cleared. A saved plan can, by signing in again.
 - **Limits:**
-  - **`MAX_WORKSPACES`:** caps how many workspaces can be created (default 1000). After that, new visitors see "StudyFlow's test is full right now".
+  - **`MAX_WORKSPACES`:** caps how many workspaces can be created (default 1000). When it is reached, unsaved workspaces nobody has opened for `WORKSPACE_IDLE_DAYS` (default 30) are deleted to make room; plans saved to an account are never deleted. Only if none are idle do new visitors see "StudyFlow's test is full right now".
+  - **`NEW_WORKSPACES_PER_IP_PER_DAY`:** how many new workspaces one network can start in 24 hours (default 5), so one visitor can't fill them all. The log stores a hash of the address, not the address.
   - **`RATE_LIMIT_PER_MINUTE`:** caps requests per IP address (default 240).
   - **Payload sizes:** the API validates request sizes, and calendar imports are capped at 2 MB.
 
@@ -44,7 +45,7 @@ Both Vercel projects redeploy on every push to `main`. With `DATABASE_URL` set, 
 3. **Set the environment** (see `backend/.env.example`):
    - `ALLOWED_ORIGINS`: the exact address of the web app once it is deployed, for example `https://studyflow-test.netlify.app`, with no trailing slash. To begin with, set it to a placeholder and update it after step 2.
    - `STUDY_DATA_DIR=/data` (already the image default).
-   - Optional: `MAX_WORKSPACES`, `RATE_LIMIT_PER_MINUTE`.
+   - Optional: `MAX_WORKSPACES`, `NEW_WORKSPACES_PER_IP_PER_DAY`, `WORKSPACE_IDLE_DAYS`, `RATE_LIMIT_PER_MINUTE`.
 4. **Check it:** after deploying, `https://<your-api>/api/health` should return `{"status":"ok"}`.
 
 The image listens on `$PORT` when the host provides one, or on 8000 otherwise.

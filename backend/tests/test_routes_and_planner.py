@@ -18,7 +18,7 @@ from app import auth, main, planner  # noqa: E402
 TODAY = date.today()
 
 
-def call(method, path, workspace, body=None, token=None):
+def call(method, path, workspace, body=None, token=None, limit=10**6):
     """One request through the whole app. Returns (status, decoded body)."""
     sent = []
     payload = json.dumps(body).encode() if body is not None else b""
@@ -36,7 +36,9 @@ def call(method, path, workspace, body=None, token=None):
     async def send(message):
         sent.append(message)
 
-    asyncio.run(main.app(scope, receive, send))
+    # Every test starts fresh workspaces from this one address, so the daily allowance is lifted by default.
+    with mock.patch.object(main, "NEW_WORKSPACES_PER_IP_PER_DAY", limit):
+        asyncio.run(main.app(scope, receive, send))
     text = b"".join(m.get("body", b"") for m in sent[1:])
     return sent[0]["status"], (json.loads(text) if text else None)
 
@@ -98,8 +100,8 @@ class SavedPlanAccessTests(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def api(self, method, path, token=None):
-        return call(method, path, self.workspace, token=token)
+    def api(self, method, path, token=None, **options):
+        return call(method, path, self.workspace, token=token, **options)
 
     def test_a_saved_plan_opens_only_for_its_owner(self):
         self.assertEqual(self.api("GET", "/api/tasks")[0], 200)
@@ -111,6 +113,16 @@ class SavedPlanAccessTests(unittest.TestCase):
             status, body = self.api("GET", "/api/tasks", token)
             self.assertEqual((status, body["code"]), (403, "owned"))
         self.assertEqual(self.api("POST", "/api/account/claim", "someone-else")[0], 409)
+
+    def test_signing_in_still_works_when_the_network_is_out_of_new_plans(self):
+        self.assertEqual(self.api("GET", "/api/tasks", limit=0)[0], 429)
+        # Asking about the account only reads, so it must work and must not start a plan.
+        self.assertEqual(self.api("GET", "/api/account", limit=0)[0], 200)
+        self.assertFalse(main._workspace_exists(self.workspace))
+        call("GET", "/api/tasks", uuid.uuid4().hex)
+        # This network's allowance of one is used up, but a signed-in person has their own.
+        self.assertEqual(self.api("GET", "/api/tasks", limit=1)[0], 429)
+        self.assertEqual(self.api("POST", "/api/account/claim", f"new-{self.workspace}", limit=1)[0], 200)
 
     def test_an_expired_sign_in_is_reported(self):
         status, body = call("GET", "/api/tasks", self.workspace, token="expired")

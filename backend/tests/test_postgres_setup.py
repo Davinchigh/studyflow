@@ -163,6 +163,24 @@ class PostgresSetupTests(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertEqual(self.rows(schema), expected, "the workspace was not seeded exactly once")
 
+    def test_new_workspace_limit_and_idle_cleanup(self):
+        first, second, third = (uuid.uuid4().hex for _ in range(3))
+        for workspace in (first, second, third):
+            self.addCleanup(self.admin.execute, f'DROP SCHEMA IF EXISTS "ws_{workspace}" CASCADE')
+        network = f"net-{first}"
+        with mock.patch.object(main, "ACCOUNTS_DB", "public"), mock.patch.object(main, "_accounts_ready", False),                 mock.patch.object(main, "NEW_WORKSPACES_PER_IP_PER_DAY", 2):
+            self.assertEqual(main._workspace_db(first, network), f"ws_{first}")
+            main._workspace_db(second, network)
+            with self.assertRaises(main.TooManyNewWorkspaces):
+                main._workspace_db(third, network)
+            old = main._iso(main.datetime.now(main.timezone.utc) - main.timedelta(days=60))
+            with main._accounts() as db:
+                db.execute("UPDATE workspace_log SET last_seen=?, created_at=? WHERE workspace=?", (old, old, first))
+            with mock.patch.object(main, "MAX_WORKSPACES", main._workspace_count()):
+                self.assertEqual(main._workspace_db(third, f"other-{first}"), f"ws_{third}")
+            self.assertFalse(main._workspace_exists(first))
+            self.assertTrue(main._workspace_exists(second))
+
     def probe(self, set_search_path_first, warm=True):
         """The original statement order, in raw psycopg: does a lock wait leave a stale lookup?"""
         schema = self.new_schema()

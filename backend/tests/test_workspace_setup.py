@@ -153,5 +153,74 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(results, [False, False, True])
 
 
+class WorkspaceFloodTests(unittest.TestCase):
+    """One visitor must not be able to take every workspace and shut new people out."""
+
+    def setUp(self):
+        self.addCleanup(main._seen.clear)
+
+    def new_id(self, n):
+        return f"{n:032x}"
+
+    def test_a_network_can_start_only_a_few_new_workspaces_a_day(self):
+        with mock.patch.object(main, "NEW_WORKSPACES_PER_IP_PER_DAY", 2):
+            main._workspace_db(self.new_id(0xA1), "198.51.100.1")
+            main._workspace_db(self.new_id(0xA2), "198.51.100.1")
+            with self.assertRaises(main.TooManyNewWorkspaces):
+                main._workspace_db(self.new_id(0xA3), "198.51.100.1")
+            # Opening an existing workspace is never limited, and other networks are unaffected.
+            self.assertIsNotNone(main._workspace_db(self.new_id(0xA1), "198.51.100.1"))
+            self.assertIsNotNone(main._workspace_db(self.new_id(0xA4), "198.51.100.2"))
+
+    def age(self, workspace, days):
+        old = main._iso(main.datetime.now(main.timezone.utc) - main.timedelta(days=days))
+        with main._accounts() as db:
+            db.execute("UPDATE workspace_log SET last_seen=?, created_at=? WHERE workspace=?", (old, old, workspace))
+
+    def test_when_full_idle_unsaved_workspaces_make_room_but_saved_ones_stay(self):
+        idle, saved = self.new_id(0xB1), self.new_id(0xB2)
+        main._workspace_db(idle, "198.51.100.3")
+        main._workspace_db(saved, "198.51.100.3")
+        with main._accounts() as db:
+            db.execute("INSERT INTO accounts(user_id,workspace,created_at) VALUES(?,?,?)", ("owner-b2", saved, "now"))
+        self.age(idle, 60)
+        self.age(saved, 60)
+        full = main._workspace_count()
+        with mock.patch.object(main, "MAX_WORKSPACES", full):
+            self.assertIsNotNone(main._workspace_db(self.new_id(0xB3), "198.51.100.4"))
+        self.assertFalse(main._workspace_exists(idle))
+        self.assertTrue(main._workspace_exists(saved))
+
+    def test_when_full_of_recent_workspaces_new_visitors_wait(self):
+        main._workspace_db(self.new_id(0xC1), "198.51.100.5")
+        with mock.patch.object(main, "MAX_WORKSPACES", main._workspace_count()):
+            self.assertIsNone(main._workspace_db(self.new_id(0xC2), "198.51.100.6"))
+        self.assertTrue(main._workspace_exists(self.new_id(0xC1)))
+
+    def test_plans_that_existed_before_the_log_do_not_use_up_todays_allowance(self):
+        old = [self.new_id(0xE1), self.new_id(0xE2)]
+        for workspace in old:
+            main._workspace_db(workspace, "198.51.100.8")
+        with main._accounts() as db:
+            db.execute("DELETE FROM workspace_log WHERE workspace IN (?,?)", tuple(old))
+        main._ready.clear()
+        main._seen.clear()
+        with mock.patch.object(main, "NEW_WORKSPACES_PER_IP_PER_DAY", 1):
+            for workspace in old:
+                main._workspace_db(workspace, "198.51.100.9")
+            self.assertIsNotNone(main._workspace_db(self.new_id(0xE3), "198.51.100.9"))
+
+    def test_the_api_answers_429_with_a_clear_message(self):
+        with mock.patch.object(main, "_workspace_db", side_effect=main.TooManyNewWorkspaces()):
+            status, _ = asgi_get("/api/tasks", {"x-workspace": "e" * 32})
+        self.assertEqual(status, 429)
+
+    def test_the_log_keeps_a_hash_not_the_address(self):
+        main._workspace_db(self.new_id(0xD1), "198.51.100.70")
+        with main._accounts() as db:
+            row = db.execute("SELECT ip_key FROM workspace_log WHERE workspace=?", (self.new_id(0xD1),)).fetchone()
+        self.assertNotIn("198.51.100.70", row["ip_key"])
+
+
 if __name__ == "__main__":
     unittest.main()

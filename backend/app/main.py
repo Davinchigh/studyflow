@@ -3,6 +3,7 @@ from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone
 from collections import defaultdict, deque
 from pathlib import Path
+import hashlib
 import json
 import logging
 import re
@@ -26,6 +27,10 @@ DATA_DIR = Path(os.getenv("STUDY_DATA_DIR", str(BACKEND_DIR / "data")))
 ALLOWED_ORIGINS = [origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if origin.strip()]
 MAX_WORKSPACES = int(os.getenv("MAX_WORKSPACES", "1000"))
 RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "240"))
+# One visitor must not be able to fill every workspace: each network may start only a few new
+# workspaces a day, and when the cap is reached, unsaved workspaces left unopened this long are freed.
+NEW_WORKSPACES_PER_IP_PER_DAY = int(os.getenv("NEW_WORKSPACES_PER_IP_PER_DAY", "5"))
+WORKSPACE_IDLE_DAYS = int(os.getenv("WORKSPACE_IDLE_DAYS", "30"))
 # Hosted: a Postgres URL (e.g. Neon). Each workspace is then a schema instead of a SQLite file.
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 WORKSPACE_ID = re.compile(r"^[a-f0-9]{32}$")
@@ -218,32 +223,130 @@ def _rate_limited(ip: str) -> bool:
         return False
 
 
-def _workspace_db(workspace: str):
-    """This workspace's database (a SQLite path, or a Postgres schema name), created and seeded on first use. None when full."""
+_sqlite_setup_lock = threading.Lock()
+
+
+@contextmanager
+def _no_lock():
+    yield
+
+
+class TooManyNewWorkspaces(Exception):
+    """This network has started its daily allowance of new workspaces."""
+
+
+def _ip_key(ip: str) -> str:
+    # Stored hashed: the log only needs to tell networks apart, not keep their addresses.
+    return hashlib.sha256(f"studyflow:{ip}".encode()).hexdigest()[:24]
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _workspace_exists(workspace: str) -> bool:
     if DATABASE_URL:
         from . import pg
-        schema = f"ws_{workspace}"
-        with _ready_lock:
-            if schema in _ready:
-                return schema
-        if not pg.workspace_exists(DATABASE_URL, schema):
-            if pg.count_workspaces(DATABASE_URL) >= MAX_WORKSPACES:
-                return None
-        initialize(schema)
-        with _ready_lock:
-            _ready.add(schema)
-        return schema
-    path = DATA_DIR / f"ws_{workspace}.db"
+        return pg.workspace_exists(DATABASE_URL, f"ws_{workspace}")
+    return (DATA_DIR / f"ws_{workspace}.db").exists()
+
+
+def _workspace_count() -> int:
+    if DATABASE_URL:
+        from . import pg
+        return pg.count_workspaces(DATABASE_URL)
+    return sum(1 for _ in DATA_DIR.glob("ws_*.db")) if DATA_DIR.exists() else 0
+
+
+def _drop_workspace(workspace: str):
+    if DATABASE_URL:
+        from . import pg
+        pg.drop_workspace(DATABASE_URL, f"ws_{workspace}")
+        target = f"ws_{workspace}"
+    else:
+        target = DATA_DIR / f"ws_{workspace}.db"
+        target.unlink(missing_ok=True)
     with _ready_lock:
-        if path in _ready:
-            return path
-        if not path.exists():
-            DATA_DIR.mkdir(parents=True, exist_ok=True)
-            if sum(1 for _ in DATA_DIR.glob("ws_*.db")) >= MAX_WORKSPACES:
-                return None
-        initialize(path)
-        _ready.add(path)
-        return path
+        _ready.discard(target)
+
+
+def _free_idle_workspaces(limit=25) -> int:
+    """Delete unsaved workspaces nobody has opened for WORKSPACE_IDLE_DAYS. Returns how many."""
+    cutoff = _iso(datetime.now(timezone.utc) - timedelta(days=WORKSPACE_IDLE_DAYS))
+    with _accounts() as db:
+        rows = db.execute("SELECT workspace FROM workspace_log WHERE last_seen < ? "
+                          "AND workspace NOT IN (SELECT workspace FROM accounts) "
+                          "ORDER BY last_seen LIMIT ?", (cutoff, limit)).fetchall()
+    freed = 0
+    for row in rows:
+        workspace = row["workspace"]
+        if not WORKSPACE_ID.match(workspace):
+            continue
+        _drop_workspace(workspace)
+        with _accounts() as db:
+            db.execute("DELETE FROM workspace_log WHERE workspace=?", (workspace,))
+        freed += 1
+    if freed:
+        logger.info("Freed %s idle workspaces", freed)
+    return freed
+
+
+_seen = {}
+SEEN_EVERY_SECONDS = 3600
+
+
+def _note_use(workspace: str, ip: str, created: bool = False):
+    """Record when a workspace was last opened (at most hourly per server instance)."""
+    now = time.monotonic()
+    if not created and now - _seen.get(workspace, -SEEN_EVERY_SECONDS) < SEEN_EVERY_SECONDS:
+        return
+    _seen[workspace] = now
+    stamp = _iso(datetime.now(timezone.utc))
+    with _accounts() as db:
+        db.execute("INSERT INTO workspace_log(workspace,ip_key,created_at,last_seen) VALUES(?,?,?,?) "
+                   "ON CONFLICT(workspace) DO UPDATE SET last_seen=excluded.last_seen",
+                   # A plan that already existed (older than this log) counts against nobody's allowance.
+                   (workspace, _ip_key(ip) if created else "", stamp, stamp))
+
+
+def _check_room_for_new(ip: str) -> bool:
+    """Raise if this network has started too many workspaces today; False if every workspace is taken."""
+    since = _iso(datetime.now(timezone.utc) - timedelta(days=1))
+    with _accounts() as db:
+        started = db.execute("SELECT COUNT(*) AS n FROM workspace_log WHERE ip_key=? AND created_at > ?",
+                             (_ip_key(ip), since)).fetchone()["n"]
+    if started >= NEW_WORKSPACES_PER_IP_PER_DAY:
+        raise TooManyNewWorkspaces()
+    if _workspace_count() < MAX_WORKSPACES:
+        return True
+    return _free_idle_workspaces() > 0 and _workspace_count() < MAX_WORKSPACES
+
+
+def _workspace_db(workspace: str, ip: str = "unknown"):
+    """This workspace's database (a SQLite path, or a Postgres schema name), created and seeded on first use.
+
+    None when every workspace is taken. Raises TooManyNewWorkspaces when this network has started its
+    daily allowance of new ones.
+    """
+    target = f"ws_{workspace}" if DATABASE_URL else DATA_DIR / f"ws_{workspace}.db"
+    with _ready_lock:
+        known = target in _ready
+    created = False
+    if not known:
+        # SQLite (local) has no cross-request lock of its own, so serialise setup here.
+        # Postgres serialises it per workspace in pg.Connection.ensure_schema.
+        with (_sqlite_setup_lock if not DATABASE_URL else _no_lock()):
+            if not _workspace_exists(workspace):
+                if not _check_room_for_new(ip):
+                    return None
+                created = True
+            if not DATABASE_URL:
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+            initialize(target)
+        with _ready_lock:
+            _ready.add(target)
+    _note_use(workspace, ip, created)
+    return target
 
 
 # Accounts: which signed-in user owns which workspace. Lives beside the workspaces
@@ -269,6 +372,13 @@ def _accounts():
                 user_id TEXT PRIMARY KEY,
                 workspace TEXT NOT NULL UNIQUE,
                 created_at TEXT NOT NULL
+            )""")
+            # When each workspace was started and last opened, and from which network (hashed).
+            conn.execute("""CREATE TABLE IF NOT EXISTS workspace_log (
+                workspace TEXT PRIMARY KEY,
+                ip_key TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                last_seen TEXT NOT NULL
             )""")
         _accounts_ready = True
     return database(ACCOUNTS_DB)
@@ -319,9 +429,19 @@ async def _scoped_request(request: Request, call_next):
         owner = _owner(workspace)
         if owner and owner != user:
             return JSONResponse({"detail": "This plan is saved to an account. Sign in to open it.", "code": "owned"}, status_code=403)
-    db_path = _workspace_db(workspace)
-    if db_path is None:
-        return JSONResponse({"detail": "StudyFlow's test is full right now. Please try again later."}, status_code=503)
+    db_path = None
+    # GET /api/account only reads who owns a plan, so it never starts one.
+    if path != "/api/account":
+        # A signed-in person has their own daily allowance, so a busy shared network
+        # (a school, a campus) never stops them opening or saving their plan.
+        try:
+            db_path = _workspace_db(workspace, f"user:{user}" if user else _client_ip(request))
+        except TooManyNewWorkspaces:
+            return JSONResponse({"detail": "Several new plans have been started from your network today. "
+                                           "Please try again tomorrow, or sign in to open a saved plan.",
+                                 "code": "too_many_new"}, status_code=429)
+        if db_path is None:
+            return JSONResponse({"detail": "StudyFlow's test is full right now. Please try again later."}, status_code=503)
     token = current_db.set(db_path)
     user_token = current_user.set(user)
     try:
@@ -329,6 +449,26 @@ async def _scoped_request(request: Request, call_next):
     finally:
         current_user.reset(user_token)
         current_db.reset(token)
+
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+}
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    # The API only returns JSON, so it can forbid everything a browser might otherwise load or frame.
+    response = await call_next(request)
+    docs_page = request.url.path in ("/docs", "/redoc")  # FastAPI's own docs pages load scripts from a CDN.
+    for name, value in SECURITY_HEADERS.items():
+        if not (docs_page and name == "Content-Security-Policy"):
+            response.headers.setdefault(name, value)
+    return response
 
 
 # Added last so it wraps everything: error responses from the workspace check still carry CORS headers.

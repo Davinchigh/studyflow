@@ -131,3 +131,11 @@ def count_workspaces(url):
 def workspace_exists(url, schema):
     with _open(url) as db:
         return db.execute("SELECT 1 FROM information_schema.schemata WHERE schema_name = %s", (schema,)).fetchone() is not None
+
+
+def drop_workspace(url, schema):
+    """Delete one workspace's schema and everything in it."""
+    if not re.fullmatch(r"ws_[a-f0-9]{32}", schema):
+        raise ValueError("not a workspace schema")
+    with _open(url) as db:
+        db.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://studyflow-kappa-ashen.vercel.app/sitemap.xml

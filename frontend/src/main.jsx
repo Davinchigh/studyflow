@@ -172,6 +172,13 @@ function App() {
     try {
       const [taskRes, insightRes, agendaRes, eventRes] = await Promise.all([apiFetch(`${API}/tasks`), apiFetch(`${API}/insights`), apiFetch(`${API}/agenda?days=14`), apiFetch(`${API}/events`)]);
       if (taskRes.status === 403) { setLocked(true); setApiOnline(true); setError(''); return; }
+      if (taskRes.status === 429 || taskRes.status === 503) {
+        // Busy or full: the server is reachable, so show its own explanation instead of "start the backend".
+        const body = await taskRes.json().catch(() => ({}));
+        setApiOnline(false);
+        setError(body.detail || 'StudyFlow is busy right now. Please try again later.');
+        return;
+      }
       if (!taskRes.ok || !insightRes.ok) throw new Error('Planner request failed');
       setLocked(false);
       const nextTasks = await taskRes.json();
