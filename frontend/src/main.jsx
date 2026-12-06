@@ -154,7 +154,7 @@ function App() {
   const [locked, setLocked] = useState(false);
   const [agenda, setAgenda] = useState([]);
   const [events, setEvents] = useState([]);
-  const reminders = useReminders({ agenda, events, tasks });
+  const reminders = useReminders({ agenda, events, tasks, ready: !loading && apiOnline === true });
   const remindersRef = useRef(reminders);
   remindersRef.current = reminders;
   const planSignature = useRef(null);
@@ -585,7 +585,7 @@ function App() {
   const openCount = openTasks.length;
   const nextOpenTask = [...openTasks].sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id)[0];
   const pickedTask = openTasks.find((task) => task.id === pickedId);
-  const focusTask = (timer.running || timer.seconds > 0 || timer.complete) && activeTaskRef.current ? activeTaskRef.current : pickedTask || nextOpenTask;
+  const focusTask = (timer.running || timer.seconds > 0 || timer.complete) && activeTaskRef.current ? (tasks.find((task) => task.id === activeTaskRef.current.id) || activeTaskRef.current) : pickedTask || nextOpenTask;
   const timerActive = timer.running || timer.seconds > 0 || timer.complete || Boolean(pendingSessionRef.current);
   const studyTimeWeek = insights.study_time_week || [];
   const focusMinutesWeek = insights.focus_minutes_week || 0;

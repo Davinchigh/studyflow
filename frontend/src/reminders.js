@@ -16,7 +16,7 @@ function read(key, fallback) {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...fallback }; }
 }
 
-export function useReminders({ agenda, events, tasks }) {
+export function useReminders({ agenda, events, tasks, ready = true }) {
   const [settings, setSettings] = useState(() => read(SETTINGS_KEY, DEFAULTS));
   // Open reminders survive a reload until dismissed; a reminder is never lost unseen.
   const [toasts, setToasts] = useState(() => {
@@ -24,8 +24,8 @@ export function useReminders({ agenda, events, tasks }) {
   });
   useEffect(() => { try { localStorage.setItem(OPEN_KEY, JSON.stringify(toasts)); } catch { /* storage full or blocked */ } }, [toasts]);
   const [permission, setPermission] = useState(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission));
-  const data = useRef({ agenda, events, tasks, settings });
-  data.current = { agenda, events, tasks, settings };
+  const data = useRef({ agenda, events, tasks, settings, ready });
+  data.current = { agenda, events, tasks, settings, ready };
 
   const fire = useCallback((key, toast) => {
     const fired = read(FIRED_KEY, {});
@@ -41,7 +41,9 @@ export function useReminders({ agenda, events, tasks }) {
   }, []);
 
   const check = useCallback(() => {
-    const { agenda: items, events: all, tasks: list, settings: prefs } = data.current;
+    const { agenda: items, events: all, tasks: list, settings: prefs, ready: loaded } = data.current;
+    // Wait for the plan to load, or the once-a-day summary fires on empty data.
+    if (!loaded) return;
     const now = new Date();
     const today = isoOf(now);
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -99,7 +101,7 @@ export function useReminders({ agenda, events, tasks }) {
     return () => window.clearInterval(timer);
   }, [check]);
   // Check again as soon as schedule data arrives, not 30 seconds later.
-  useEffect(() => { check(); }, [agenda, events, check]);
+  useEffect(() => { check(); }, [agenda, events, ready, check]);
 
   // Called when a focus block completes: suggest a short break, and a long one after 90 minutes.
   const noteFocusComplete = useCallback((minutes) => {
