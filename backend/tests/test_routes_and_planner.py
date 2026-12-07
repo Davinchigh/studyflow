@@ -12,6 +12,10 @@ from unittest import mock
 _tmp = tempfile.TemporaryDirectory()
 os.environ.setdefault("STUDY_DB_PATH", str(Path(_tmp.name) / "main.db"))
 os.environ.setdefault("STUDY_DATA_DIR", str(Path(_tmp.name) / "data"))
+# These tests run on SQLite. This module can be the first to import the app (test_ai imports it),
+# so keep any Postgres URL for test_postgres_setup.py before blanking it.
+os.environ.setdefault("STUDYFLOW_TEST_DATABASE_URL", os.environ.get("DATABASE_URL", ""))
+os.environ["DATABASE_URL"] = ""
 
 from app import auth, main, planner  # noqa: E402
 

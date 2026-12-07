@@ -145,9 +145,9 @@ class PostgresSetupTests(unittest.TestCase):
         errors, attempts = [], []
         create = main._create_workspace
 
-        def counted(path):
+        def counted(path, seed=True):
             attempts.append(path)
-            return create(path)
+            return create(path, seed)
 
         def first_request():
             try:

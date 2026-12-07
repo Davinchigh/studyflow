@@ -6,7 +6,7 @@ import uuid
 from datetime import date, timedelta
 from pathlib import Path
 
-from tests.test_routes_and_planner import call  # sets the temporary database paths first
+from test_routes_and_planner import call  # sets up the temporary database first
 from app import main
 
 TODAY = date.today()
