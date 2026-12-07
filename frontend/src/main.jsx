@@ -129,6 +129,35 @@ function LiquidGlassFilter() {
   </svg>;
 }
 
+// Which section is being read. Kept outside App so scrolling only re-renders the tab bar and the
+// page heading, not the whole plan (that full re-render caused the stutter while scrolling).
+let sectionNow = window.location.hash || '#overview';
+const sectionListeners = new Set();
+function setSection(value) {
+  if (value === sectionNow) return;
+  sectionNow = value;
+  sectionListeners.forEach((listener) => listener(value));
+}
+function useSection() {
+  const [section, setLocal] = useState(sectionNow);
+  useEffect(() => { sectionListeners.add(setLocal); setLocal(sectionNow); return () => { sectionListeners.delete(setLocal); }; }, []);
+  return section;
+}
+const SECTION_NAMES = { '#schedule': 'Schedule', '#tasks': 'Board', '#week': 'Week', '#insights': 'Progress' };
+
+function PrimaryNav({ navItems }) {
+  const currentSection = useSection();
+  const sectionName = SECTION_NAMES[currentSection] || 'Now';
+  return <nav className="primary-nav" aria-label="Primary">
+          {navItems.map((item) => <a key={item.href} className={`nav-link ${currentSection === item.href || (item.href === '#overview' && !navItems.some((nav) => nav.href === currentSection)) ? 'is-current' : ''}`} href={item.href} aria-current={sectionName === item.label ? 'location' : undefined}>{item.icon}<span>{item.label}</span>{item.count > 0 && <span className="nav-count">{item.count}</span>}</a>)}
+        </nav>;
+}
+
+function PageHeading({ profileName }) {
+  const sectionName = SECTION_NAMES[useSection()] || 'Now';
+  return <h1 className="sr-only">StudyFlow, {sectionName}. Signed in as {profileName}</h1>;
+}
+
 function App() {
   const [tasks, setTasks] = useState([]);
   const [insights, setInsights] = useState(EMPTY_INSIGHTS);
@@ -138,7 +167,6 @@ function App() {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('All');
   const [query, setQuery] = useState('');
-  const [currentSection, setCurrentSection] = useState(window.location.hash || '#overview');
   const [theme, setTheme] = useState(() => localStorage.getItem('studyflow-theme') || 'light');
   const [profileName, setProfileName] = useState(() => localStorage.getItem('studyflow-name') || 'Student');
   const [profileDraft, setProfileDraft] = useState(() => localStorage.getItem('studyflow-name') || 'Student');
@@ -378,14 +406,14 @@ function App() {
     const sections = ['overview', 'schedule', 'tasks', 'week', 'insights'].map((id) => document.getElementById(id)).filter(Boolean);
     const observer = new IntersectionObserver((entries) => {
       const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (visible) setCurrentSection(`#${visible.target.id}`);
+      if (visible) setSection(`#${visible.target.id}`);
     }, { rootMargin: '-80px 0px -55% 0px' });
     sections.forEach((section) => observer.observe(section));
     return () => observer.disconnect();
   }, [loading]);
 
   useEffect(() => {
-    const syncSection = () => setCurrentSection(window.location.hash || '#overview');
+    const syncSection = () => setSection(window.location.hash || '#overview');
     window.addEventListener('hashchange', syncSection);
     return () => window.removeEventListener('hashchange', syncSection);
   }, []);
@@ -677,7 +705,6 @@ function App() {
   ].filter((group) => group.tasks.length);
   const weekPeak = Math.max(1, ...insights.week.map((day) => day.estimated_minutes));
   const focusPeak = Math.max(1, ...studyTimeWeek.map((day) => day.minutes));
-  const sectionName = { '#schedule': 'Schedule', '#tasks': 'Board', '#week': 'Week', '#insights': 'Progress' }[currentSection] || 'Now';
   const navItems = [
     { href: '#overview', label: 'Now', icon: <Timer/> },
     { href: '#schedule', label: 'Schedule', icon: <CalendarDays/> },
@@ -711,9 +738,7 @@ function App() {
     <header className="board-header">
       <div className="header-inner">
         <a className={`brand ${logoPlaying ? 'is-playing' : ''}`} href="#overview" aria-label="StudyFlow, go to Now" onClick={() => setLogoPlaying(true)}><svg className="brand-mark" viewBox="0 0 20 20" aria-hidden="true" onAnimationEnd={(event) => { if (event.target === event.currentTarget) setLogoPlaying(false); }}><rect x="6" y="6" width="13" height="13" rx="3.5" className="brand-mark-back"/><rect x="1" y="1" width="13" height="13" rx="3.5" className="brand-mark-front"/></svg>StudyFlow</a>
-        <nav className="primary-nav" aria-label="Primary">
-          {navItems.map((item) => <a key={item.href} className={`nav-link ${currentSection === item.href || (item.href === '#overview' && !navItems.some((nav) => nav.href === currentSection)) ? 'is-current' : ''}`} href={item.href} aria-current={sectionName === item.label ? 'location' : undefined}>{item.icon}<span>{item.label}</span>{item.count > 0 && <span className="nav-count">{item.count}</span>}</a>)}
-        </nav>
+        <PrimaryNav navItems={navItems}/>
         <div className="header-end">
           <button type="button" className={`sync-chip ${refreshing ? 'is-syncing' : apiOnline === true ? 'is-live' : apiOnline === false ? 'is-offline' : ''}`} onClick={refresh} disabled={refreshing} aria-label={apiOnline === false ? 'Offline. Try to reconnect' : 'Up to date. Sync now'} title="Sync now"><span className="sync-dot" aria-hidden="true"/><span className="sync-label" role="status" aria-live="polite">{refreshing ? 'Syncing' : apiOnline === null ? 'Connecting' : apiOnline ? 'Synced' : 'Offline'}</span></button>
           {authClient && account.checked && !(account.user && account.saved) && !locked && <button type="button" className="header-save" aria-label={account.user ? 'Save this plan to your account' : 'Save your plan'} title="Keep this plan and open it on any device" onClick={() => { setOpenMenu(null); if (account.user) claimPlan().catch(() => setError('Could not save your plan. Please try again.')); else setAccountOpen('create'); }}><CloudUpload aria-hidden="true"/><span className="header-save-label">Save plan</span></button>}
@@ -748,7 +773,7 @@ function App() {
     </header>
 
     <main className={`main ${locked ? 'is-locked' : ''}`} id="main-content" tabIndex="-1">
-      <h1 className="sr-only">StudyFlow, {sectionName}. Signed in as {profileName}</h1>
+      <PageHeading profileName={profileName}/>
       {visitor && <div className="banner banner-visitor" role="region" aria-label="About this sample plan">
         <span><b>This is a sample week.</b> Change anything to see how StudyFlow works, then start your own plan for free.</span>
         <span className="banner-actions"><button className="button button-signal" type="button" onClick={() => setAccountOpen('create')}>Start my own plan</button><button className="button button-quiet" type="button" onClick={() => setAccountOpen('signin')}>Sign in</button></span>
