@@ -203,7 +203,9 @@ function App() {
   const [locked, setLocked] = useState(false);
   const [agenda, setAgenda] = useState([]);
   const [events, setEvents] = useState([]);
-  const reminders = useReminders({ agenda, events, tasks, ready: !loading && apiOnline === true });
+  // No reminders behind the welcome screen: a visitor who hasn't signed in or chosen the sample sees no plan yet.
+  const gated = Boolean(authClient && !locked && !sampleMode && (!account.checked || !account.user));
+  const reminders = useReminders({ agenda, events, tasks, ready: !loading && apiOnline === true && !gated });
   const remindersRef = useRef(reminders);
   remindersRef.current = reminders;
   const planSignature = useRef(null);
@@ -726,7 +728,6 @@ function App() {
   const visitor = Boolean(authClient && account.checked && !account.user && !locked);
   // Welcome screen for visitors who haven't chosen the sample. Also held while sign-in is still being
   // checked, so returning students never see the sample flash past.
-  const gated = Boolean(authClient && !locked && !sampleMode && (!account.checked || !account.user));
   const openSample = () => { try { localStorage.setItem(SAMPLE_KEY, '1'); } catch { /* still opens for this visit */ } setSampleMode(true); };
   useEffect(() => { document.documentElement.classList.toggle('can-refract', canRefract && !reducedTransparency); }, [reducedTransparency]);
   useEffect(() => {
@@ -968,7 +969,7 @@ function App() {
     {!locked && !gated && <Assistant api={API} onChanged={refresh}/>}
     {onboarding === 'welcome' && <WelcomeChoice busy={clearing} onBlank={startBlank} onKeep={() => setOnboarding('tour')}/>}
     {onboarding === 'tour' && <Tour taskCount={tasks.length} paused={modal} onAddTask={openModal} onClose={() => setOnboarding(null)}/>}
-    {reminders.toasts.length > 0 && <div className="toasts" role="region" aria-label="Reminders">{reminders.toasts.map((toast) => <div key={toast.key} className={`toast kind-${toast.kind}`} role="status">
+    {!gated && reminders.toasts.length > 0 && <div className="toasts" role="region" aria-label="Reminders">{reminders.toasts.map((toast) => <div key={toast.key} className={`toast kind-${toast.kind}`} role="status">
       <span className="toast-dot" aria-hidden="true"/>
       <div><b>{toast.title}</b><span>{toast.body}</span></div>
       <button type="button" className="icon-button" onClick={() => reminders.dismiss(toast.key)} aria-label="Dismiss reminder"><X/></button>
