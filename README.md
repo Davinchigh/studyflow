@@ -8,7 +8,7 @@ StudyFlow helps a student see what is due, how much estimated work remains, and 
 
 ![StudyFlow's Now screen in dark mode: the next task, a 25 minute focus timer and the week's study totals](docs/screenshot.webp)
 
-> Portfolio project built with React, React Three Fiber (three.js), ShaderGradient and FastAPI. Hosted on Vercel with Neon Postgres; runs locally on SQLite or with Docker Compose. Each browser gets a private workspace, and signing in is optional. The 3D layers are lazy-loaded with CSS fallbacks. See [DEPLOY.md](docs/DEPLOY.md).
+> Portfolio project built with React, React Three Fiber (three.js), ShaderGradient and FastAPI. Hosted on Vercel with Neon Postgres; runs locally on SQLite or with Docker Compose. Visitors can look around a sample week without an account; a free account keeps a plan and opens it on any device. The 3D layers are lazy-loaded with CSS fallbacks. See [DEPLOY.md](docs/DEPLOY.md).
 
 ## The story
 
@@ -22,10 +22,11 @@ Students often have assignments spread across subjects and deadlines, but a task
 - Review weekly recorded focus time and completed sessions, separately from estimated remaining work.
 - Use the responsive interface on desktop or mobile, with light and dark themes.
 - Keep a timetable: weekly classes, tests and academic-calendar dates, added by hand or imported from an `.ics` calendar export (Google Calendar, Outlook, most university timetables).
+- Upload a timetable as a photo or PDF: Google Gemini reads it, and you check and correct it before anything is added.
 - Get study sessions planned automatically on the days before each test.
 - Get reminders while StudyFlow is open: before classes and events, the evening before and morning of a test, short and long breaks after focus blocks, and a bedtime nudge. Desktop notifications are optional.
 - See the next class or test, with a live countdown, above the Now panel.
-- Update the plan by typing to the assistant, e.g. `test Statistics on Friday 2pm`, `my stats exam is on the 28th` or `move SQL practice to Monday`. Type `undo`, or tap Undo, to reverse the last change.
+- Update the plan by typing to the assistant, e.g. `test Statistics on Friday 2pm`, `my stats exam is on the 28th` or `move SQL practice to Monday`. Type `undo`, or tap Undo, to reverse the last change. The hosted app uses Google Gemini to read ordinary sentences.
 - Get a morning summary of today's classes, tests and what's due.
 - Load a fresh sample week from the profile menu, so the demo always opens on current dates.
 
