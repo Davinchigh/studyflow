@@ -24,7 +24,7 @@ Deploy the API first, because the web app needs the API's address when it is bui
 
 ## Current deployment (free)
 
-- **Web app:** Vercel project `studyflow`, root `frontend`, at https://studyflow-kappa-ashen.vercel.app
+- **Web app:** Vercel project `studyflow`, root `frontend`, at https://studyflow-st.vercel.app
 - **API:** Vercel project `studyflow-api`, root `backend` (FastAPI preset), at https://studyflow-api-eight.vercel.app
 - **Database:** Neon Postgres, free plan, project `studyflow` (aws-us-east-1). The API reads it from `DATABASE_URL`, using the pooled connection string.
 - **Sign-in:** Neon Auth (Managed Better Auth) on the same Neon branch, with email and password plus Google. The web app reads its base URL from `VITE_NEON_AUTH_URL`, and the API from `NEON_AUTH_URL`. The site's address is on Neon Auth's trusted-domains list. Accounts are linked to plans in the `public.accounts` table.

@@ -4,7 +4,7 @@
 
 StudyFlow helps a student see what is due, how much estimated work remains, and which task to start next. A focus timer records completed study blocks separately from estimates, so progress insights distinguish planned effort from time actually spent.
 
-**Live test version:** https://studyflow-kappa-ashen.vercel.app
+**Live test version:** https://studyflow-st.vercel.app
 
 ![StudyFlow's Now screen in dark mode: the next task, a 25 minute focus timer and the week's study totals](docs/screenshot.webp)
 
