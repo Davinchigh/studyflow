@@ -44,7 +44,10 @@ export function workspaceLink() {
 /** Point this browser at another workspace (an account's saved plan, or a fresh one) and reload. */
 export function switchWorkspace(id = newId()) {
   try { localStorage.setItem(KEY, id); } catch { /* the reload makes a new one */ }
-  window.location.replace(`${window.location.pathname}${window.location.hash}`);
+  // Drop any ?workspace= link. With no query, replacing the URL with itself plus a #section only scrolls
+  // and doesn't reload, so reload() instead, or the app keeps showing the old plan.
+  if (window.location.search) window.location.replace(`${window.location.pathname}${window.location.hash}`);
+  else window.location.reload();
 }
 
 function send(url, options, token) {
