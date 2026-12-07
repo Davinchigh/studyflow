@@ -145,9 +145,13 @@ def _create_workspace(path, seed=True):
         )""")
         # Plans saved before study sessions carried their test's id. Never probe with try/except:
         # on Postgres a failed statement aborts the whole transaction.
+        # Look first: ALTER TABLE locks the table even when there is nothing to add.
         if DATABASE_URL:
-            db.execute("ALTER TABLE study_tasks ADD COLUMN IF NOT EXISTS event_id INTEGER")
-        elif "event_id" not in [row[1] for row in db.execute("PRAGMA table_info(study_tasks)")]:
+            linked = db.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+                                "AND table_name='study_tasks' AND column_name='event_id'").fetchone()
+        else:
+            linked = "event_id" in [row[1] for row in db.execute("PRAGMA table_info(study_tasks)")]
+        if not linked:
             db.execute("ALTER TABLE study_tasks ADD COLUMN event_id INTEGER")
         planner.link_old_sessions(db)
         # Only a brand-new plan gets the sample week. An existing plan someone emptied stays empty.

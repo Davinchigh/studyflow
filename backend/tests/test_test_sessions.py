@@ -68,6 +68,13 @@ class SameNamedTestTests(unittest.TestCase):
         self.api("DELETE", f"/api/events/{first['id']}")
         self.assertEqual(len(self.sessions(twin)), 3)
 
+    def test_a_quiz_is_called_a_quiz_and_still_gets_sessions(self):
+        reply = self.api("POST", "/api/assistant", {"message": f"quiz Statistics on {SECOND.isoformat()} 14:00"})[1]
+        self.assertIn("Added Statistics quiz", reply["reply"])
+        event = self.api("GET", "/api/events")[1][0]
+        self.assertEqual((event["title"], event["kind"]), ("Statistics quiz", "test"))
+        self.assertEqual(len(self.sessions(event)), 3)
+
     def test_the_assistant_plans_and_removes_only_the_one_meant(self):
         self.add(FIRST)
         reply = self.api("POST", "/api/assistant", {"message": f"test Statistics on {SECOND.isoformat()} 14:00"})[1]

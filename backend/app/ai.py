@@ -86,7 +86,8 @@ Reply only with JSON that matches the schema. Never invent plans the student did
 
 Commands you can use (write dates as YYYY-MM-DD and times as 24-hour HH:MM):
 - task <what to do> for <Subject> due <YYYY-MM-DD> <minutes>m
-- test <Subject> on <YYYY-MM-DD> <HH:MM>   (also for exams and quizzes; add -<HH:MM> for an end time)
+- test <Subject> on <YYYY-MM-DD> <HH:MM>   (add -<HH:MM> for an end time)
+- quiz, exam or midterm <Subject> on <YYYY-MM-DD> <HH:MM>   (use whichever word the student used)
 - class <Name> <Mon Tue Wed Thu Fri Sat Sun> <HH:MM>-<HH:MM> in <Room>   (weekly; list every day it meets)
 - event <Name> on <YYYY-MM-DD>   (holidays, deadlines that are not study tasks, breaks)
 - move <existing task, test or event name> to <YYYY-MM-DD>
