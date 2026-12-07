@@ -980,3 +980,12 @@ button.agenda-main:hover { background: var(--fill); }
   .tour-card, .tour-card.is-centered, .tour-card.is-anchored { top: auto; right: 12px; bottom: calc(88px + env(safe-area-inset-bottom)); left: 12px; width: auto; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } .tour-card, .tour-dim { animation: none; } }
+
+/* In-app confirm dialog (replaces window.confirm, which some in-app browsers block). */
+.confirm-backdrop { z-index: 60; }
+.confirm-dialog { width: min(400px, 100%); gap: 18px; padding: 24px; }
+.confirm-dialog p { margin: 0; color: var(--ink); font-size: 15.5px; line-height: 1.5; }
+.confirm-dialog .modal-actions { margin-top: 0; }
+.button-danger { color: #fff; background: var(--late); box-shadow: inset 0 1px 0 #ffffff33, 0 6px 16px #b4232433; }
+@media (max-width: 520px) { .confirm-dialog .modal-actions .button { flex: 1; } }
+[data-theme="dark"] .button-danger { color: #2b0a0a; box-shadow: inset 0 1px 0 #ffffff55, 0 6px 16px #0000004d; }

@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Bell, BellOff, CalendarPlus, GraduationCap, MapPin, Trash2, Upload, X } from 'lucide-react';
 import { apiFetch } from './api.js';
+import { ask } from './Confirm.jsx';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const KIND_LABEL = { class: 'Class', test: 'Test', event: 'Event' };
@@ -199,7 +200,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
   }
 
   async function remove(item) {
-    if (!window.confirm(item.recurring ? `Remove “${item.title}” on ${WEEKDAYS[(localDate(item.date).getDay() + 6) % 7]}s from your timetable?` : `Remove “${item.title}”?`)) return;
+    if (!(await ask(item.recurring ? `Remove “${item.title}” on ${WEEKDAYS[(localDate(item.date).getDay() + 6) % 7]}s from your timetable?` : `Remove “${item.title}”?`, { confirm: 'Remove', danger: true }))) return;
     try {
       const response = await apiFetch(`${api}/events/${item.id}`, { method: 'DELETE' });
       if (!response.ok) throw new Error('delete failed');

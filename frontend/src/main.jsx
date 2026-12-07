@@ -11,6 +11,7 @@ import Schedule from './Schedule.jsx';
 import Assistant from './Assistant.jsx';
 import { useReminders } from './reminders.js';
 import { API, apiFetch, switchWorkspace, workspaceLink } from './api.js';
+import { ConfirmHost, ask } from './Confirm.jsx';
 import { authClient, currentUser, forgetToken } from './auth.js';
 import AccountDialog, { CLAIM_PENDING } from './AccountDialog.jsx';
 import { Tour, WelcomeChoice } from './Onboarding.jsx';
@@ -265,7 +266,8 @@ function App() {
   }
 
   async function signOutAccount() {
-    if (!window.confirm('Sign out? Your plan stays saved to your account. This browser will start a fresh plan.')) return;
+    setOpenMenu(null);
+    if (!(await ask('Sign out? Your plan stays saved to your account. This browser will start a fresh plan.', { confirm: 'Sign out' }))) return;
     try { await authClient.signOut(); } catch { /* the fresh workspace below still locks this browser out */ }
     forgetToken();
     switchWorkspace();
@@ -455,13 +457,13 @@ function App() {
   }
 
   async function blankFromMenu() {
-    if (!window.confirm('Start a blank plan? This removes every task, class and focus session in this plan.')) return;
     setOpenMenu(null);
+    if (!(await ask('Start a blank plan? This removes every task, class and focus session in this plan.', { confirm: 'Start blank', danger: true }))) return;
     try { await clearPlan(); } catch { setError('Could not clear the plan. Please try again.'); }
   }
 
   async function resetDemo() {
-    if (!window.confirm('Replace all tasks and focus sessions with a fresh sample week?')) return;
+    if (!(await ask('Replace all tasks and focus sessions with a fresh sample week?', { confirm: 'Load sample week', danger: true }))) return;
     try {
       const response = await apiFetch(`${API}/demo/reset`, { method: 'POST' });
       if (!response.ok) throw new Error('Could not reset the demo');
@@ -501,7 +503,7 @@ function App() {
 
   async function deleteTask(id) {
     const task = tasks.find((item) => item.id === id);
-    if (!task || !window.confirm(`Delete “${task.title}”? This cannot be undone.`)) return;
+    if (!task || !(await ask(`Delete “${task.title}”? This cannot be undone.`, { confirm: 'Delete', danger: true }))) return;
     try {
       const response = await apiFetch(`${API}/tasks/${id}`, { method: 'DELETE' });
       if (!response.ok) throw new Error('Could not delete the task');
@@ -547,8 +549,8 @@ function App() {
     const seconds = Math.max(0, Math.ceil((timerEnd.current - Date.now()) / 1000));
     setTimer((current) => ({ ...current, running: false, seconds, complete: false }));
   }
-  function resetTimer() {
-    if ((timer.running || timer.seconds > 0 || pendingSessionRef.current) && !window.confirm('Reset this focus block? An unfinished or unsaved session will not be recorded.')) return;
+  async function resetTimer() {
+    if ((timer.running || timer.seconds > 0 || pendingSessionRef.current) && !(await ask('Reset this focus block? An unfinished or unsaved session will not be recorded.', { confirm: 'Reset', danger: true }))) return;
     sessionKeyRef.current = null;
     sessionCompletionSent.current = false;
     activeTaskRef.current = null;
@@ -896,6 +898,7 @@ function App() {
       <footer className="footer"><span>© {now.getFullYear()} StudyFlow · Built by Benedict Frimpong Boateng</span><span className="test-note">Test version, so please don’t add sensitive personal information. <a href="/privacy.html">Privacy</a></span><span className="shortcuts">Press <kbd>N</kbd> for a new task, <kbd>/</kbd> to search</span></footer>
     </main>
 
+    <ConfirmHost/>
     {accountOpen && <AccountDialog initialMode={accountOpen} resetToken={resetReturn?.token || ''} notice={accountOpen === 'forgot' && resetReturn?.failed ? 'That reset link has expired or was already used. Ask for a new one below.' : ''} onClose={() => setAccountOpen(false)} onSignedIn={afterSignIn}/>}
     {modal && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && closeModal()}><form className="modal" ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="dialog-heading" onSubmit={submitTask}>
       <div className="modal-head"><h2 id="dialog-heading">{editingTask ? 'Edit task' : 'New task'}</h2><button type="button" className="icon-button" aria-label="Close" onClick={closeModal}><X/></button></div>
