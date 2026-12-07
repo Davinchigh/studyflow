@@ -14,6 +14,18 @@ import { API, apiFetch, switchWorkspace, workspaceLink } from './api.js';
 import { authClient, currentUser, forgetToken } from './auth.js';
 import AccountDialog, { CLAIM_PENDING } from './AccountDialog.jsx';
 
+// Back from a password-reset email: read the token (or error) once and clear it from the address bar.
+function takeResetReturn() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('reset') !== '1') return null;
+  const found = { token: params.get('token') || '', failed: Boolean(params.get('error')) || !params.get('token') };
+  ['reset', 'token', 'error'].forEach((key) => params.delete(key));
+  const query = params.toString();
+  window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  return found;
+}
+const resetReturn = takeResetReturn();
+
 const EMPTY_INSIGHTS = {
   completion_rate: 0,
   completed_tasks: 0,
@@ -149,7 +161,7 @@ function App() {
   const [linkCopied, setLinkCopied] = useState(false);
   // Optional sign-in: user is the signed-in account; saved means this plan belongs to it.
   const [account, setAccount] = useState({ user: null, saved: false, checked: !authClient });
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(() => (authClient && resetReturn ? (resetReturn.failed ? 'forgot' : 'reset') : false));
   const [accountNote, setAccountNote] = useState('');
   const [locked, setLocked] = useState(false);
   const [agenda, setAgenda] = useState([]);
@@ -668,6 +680,7 @@ function App() {
         </nav>
         <div className="header-end">
           <button type="button" className={`sync-chip ${refreshing ? 'is-syncing' : apiOnline === true ? 'is-live' : apiOnline === false ? 'is-offline' : ''}`} onClick={refresh} disabled={refreshing} aria-label={apiOnline === false ? 'Offline. Try to reconnect' : 'Up to date. Sync now'} title="Sync now"><span className="sync-dot" aria-hidden="true"/><span className="sync-label" role="status" aria-live="polite">{refreshing ? 'Syncing' : apiOnline === null ? 'Connecting' : apiOnline ? 'Synced' : 'Offline'}</span></button>
+          {authClient && account.checked && !(account.user && account.saved) && !locked && <button type="button" className="header-save" aria-label={account.user ? 'Save this plan to your account' : 'Save your plan'} title="Keep this plan and open it on any device" onClick={() => { setOpenMenu(null); if (account.user) claimPlan().catch(() => setError('Could not save your plan. Please try again.')); else setAccountOpen('create'); }}><CloudUpload aria-hidden="true"/><span className="header-save-label">Save plan</span></button>}
           <time className="clock" dateTime={now.toISOString()} aria-label={`Current time ${clockText}`}>{clockText}<span>{now.toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' })}</span></time>
           
           <button className="theme-switch" type="button" role="switch" aria-checked={theme === 'dark'} aria-label="Dark mode" title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><span className="theme-knob" aria-hidden="true">{theme === 'dark' ? <Moon/> : <Sun/>}</span></button>
@@ -849,7 +862,7 @@ function App() {
       <footer className="footer"><span>© {now.getFullYear()} StudyFlow · Built by Benedict Frimpong Boateng</span><span className="test-note">Test version. Your plan is private to this browser; please don’t add sensitive personal information.</span><span className="shortcuts">Press <kbd>N</kbd> for a new task, <kbd>/</kbd> to search</span></footer>
     </main>
 
-    {accountOpen && <AccountDialog initialMode={accountOpen} onClose={() => setAccountOpen(false)} onSignedIn={afterSignIn}/>}
+    {accountOpen && <AccountDialog initialMode={accountOpen} resetToken={resetReturn?.token || ''} notice={accountOpen === 'forgot' && resetReturn?.failed ? 'That reset link has expired or was already used. Ask for a new one below.' : ''} onClose={() => setAccountOpen(false)} onSignedIn={afterSignIn}/>}
     {modal && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && closeModal()}><form className="modal" ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="dialog-heading" onSubmit={submitTask}>
       <div className="modal-head"><h2 id="dialog-heading">{editingTask ? 'Edit task' : 'New task'}</h2><button type="button" className="icon-button" aria-label="Close" onClick={closeModal}><X/></button></div>
       <label htmlFor="task-title">Task<input id="task-title" autoFocus required minLength="2" maxLength="120" placeholder="Review lecture notes" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })}/></label>

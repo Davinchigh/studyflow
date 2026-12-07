@@ -898,3 +898,17 @@ button.agenda-main:hover { background: var(--fill); }
 /* A plan saved to an account, opened while signed out: show only the way in. */
 .main.is-locked > :not(.banner-locked):not(h1) { display: none; }
 .main.is-locked .banner-locked { flex-direction: column; align-items: flex-start; gap: 14px; max-width: 520px; margin: 12vh auto 0; padding: 26px; font-size: 16px; }
+
+/* Account: header save button, forgot-password link */
+.header-save { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; margin-right: 6px; padding: 0 14px 0 11px; color: #b23a0c; background: var(--signal-soft); border: 1px solid #ff5b1f40; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; transition: background-color .16s, border-color .16s, transform .16s var(--ease); }
+[data-theme="dark"] .header-save { color: #ffb08f; border-color: #ff6a3359; }
+.header-save:hover { background: #ff5b1f33; border-color: #ff5b1f80; }
+.header-save:active { transform: scale(.96); }
+.header-save svg { flex: none; width: 16px; height: 16px; }
+@media (pointer: coarse) { .header-save { min-height: 40px; } }
+@media (max-width: 420px) { .header-end:has(.header-save) .clock { display: none; } .header-save { padding: 0 11px; margin-right: 2px; } .header-save-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+.account-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.account-forgot { padding: 0; color: var(--ink-2); background: none; border: 0; font-size: 12.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.account-forgot:hover { color: var(--ink); }
+.account-fine a { color: inherit; text-underline-offset: 2px; }
+.account-code { font-size: 20px; font-variant-numeric: tabular-nums; letter-spacing: .3em; }
