@@ -990,29 +990,10 @@ button.agenda-main:hover { background: var(--fill); }
 @media (max-width: 520px) { .confirm-dialog .modal-actions .button { flex: 1; } }
 [data-theme="dark"] .button-danger { color: #2b0a0a; box-shadow: inset 0 1px 0 #ffffff55, 0 6px 16px #0000004d; }
 
-/* Speed. Panels in the page scroll over a still gradient, so blurring what's behind them looks the same
-   but forces the browser to redo the blur on every scroll frame. Only surfaces that float over moving
-   content keep their blur: the header, bottom tab bar, menus, dialogs, toasts and the assistant. */
-.now, .statusline, .table-wrap, .day, .panel, .segmented, .catchup, .next-up, .banner {
-  -webkit-backdrop-filter: none; backdrop-filter: none;
-}
-.profile-menu { max-height: calc(100dvh - 96px); overflow-y: auto; overscroll-behavior: contain; }
-
-/* Visitors: a plain way in. The sample plan stays explorable, and it says what it is. */
-.header-signin { flex: none; min-height: 32px; margin-right: 2px; padding: 0 12px; white-space: nowrap; color: var(--ink); background: none; border: 0; border-radius: 999px; font-size: 13px; font-weight: 700; }
-.header-signin:hover { background: var(--fill); }
-@media (pointer: coarse) { .header-signin { min-height: 40px; } }
-/* Visitors don't need the clock; the room goes to Sign in and Start free. */
-.header-end:has(.header-start) .clock { display: none; }
-.header-start { flex: none; white-space: nowrap; }
-/* Mid and phone widths: the banner and profile menu carry Sign in, so the header keeps one clear "Start free". */
-@media (max-width: 1180px) { .header-signin { display: none; } }
-.header-start .header-save-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
-.header-start { padding: 0 14px 0 11px; }
-@media (max-width: 420px) { .header-start .header-save-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .header-start { padding: 0 11px; } }
+/* Visitors: the sample week says what it is, with a clear way to start or sign in. */
 .banner-visitor { align-items: center; gap: 12px 20px; padding: 14px 14px 14px 20px; color: var(--ink-2); background: color-mix(in srgb, var(--signal-soft) 55%, var(--glass-thick)); border: 1px solid color-mix(in srgb, var(--signal) 22%, transparent); border-radius: var(--radius); font-size: 14px; line-height: 1.5; }
 .banner-visitor b { color: var(--ink); }
 .banner-visitor .banner-actions { flex: none; }
 @media (max-width: 760px) { .banner-visitor { flex-direction: column; align-items: stretch; padding: 16px; } .banner-visitor .banner-actions .button { flex: 1; } }
-@media (min-width: 761px) and (max-width: 960px) { .header-start .header-save-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .header-start { padding: 0 11px; } }
-@media (min-width: 761px) and (max-width: 960px) { .header-inner { gap: 10px; } .primary-nav .nav-link { padding: 0 7px; } }
+/* Short screens: the profile menu scrolls inside itself so every option, Sign out included, can be reached. */
+.profile-menu { max-height: calc(100dvh - 96px); overflow-y: auto; overscroll-behavior: contain; }

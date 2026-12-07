@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, useFrame } from '@react-three/fiber';
 import { DoubleSide } from 'three';
 
 const COLORS = {
@@ -26,8 +26,6 @@ function Ring({ progress, running, still, accent, track }) {
       const pulse = running && !still ? 1 + Math.sin(state.clock.elapsedTime * 2.4) * 0.12 : 1;
       bead.current.scale.setScalar(pulse);
     }
-    // Draw on demand: keep asking for frames only while the tilt is still settling.
-    if (Math.abs(targetX - g.rotation.x) > 0.001 || Math.abs(targetY - g.rotation.y) > 0.001) state.invalidate();
   });
 
   // The arc starts at 12 o'clock and runs clockwise: mirror on x, then rotate a quarter turn back.
@@ -47,24 +45,12 @@ function Ring({ progress, running, still, accent, track }) {
   </group>;
 }
 
-// Redraw when the pointer moves over the page, instead of 60 times a second forever.
-function PointerWake() {
-  const invalidate = useThree((state) => state.invalidate);
-  React.useEffect(() => {
-    const wake = () => invalidate();
-    window.addEventListener('pointermove', wake, { passive: true });
-    return () => window.removeEventListener('pointermove', wake);
-  }, [invalidate]);
-  return null;
-}
-
 export default function FocusRing({ progress, running, still, theme }) {
   const colors = COLORS[theme] || COLORS.light;
   return <Canvas
     className="focus-ring-canvas"
-    dpr={[1, 1.5]}
-    // Only a running timer (the pulsing bead) needs every frame.
-    frameloop={running && !still ? 'always' : 'demand'}
+    dpr={[1, 2]}
+    frameloop={still ? 'demand' : 'always'}
     camera={{ position: [0, 0, 3.1], fov: 45 }}
     gl={{ alpha: true, antialias: true, powerPreference: 'low-power' }}
     aria-hidden="true"
@@ -72,7 +58,6 @@ export default function FocusRing({ progress, running, still, theme }) {
     <ambientLight intensity={0.7}/>
     <directionalLight position={[2, 3, 4]} intensity={2.2}/>
     <pointLight position={[-2, -1, 2]} intensity={6} color={colors.accent}/>
-    {!still && <PointerWake/>}
     <Ring progress={progress} running={running} still={still} accent={colors.accent} track={colors.track}/>
   </Canvas>;
 }

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import {
   CalendarClock, CalendarDays, CalendarRange, History, ChartNoAxesColumn, Check, ChevronDown, ListChecks, Moon, Pause,
-  CircleCheck, CloudUpload, Compass, Eraser, Link2, LogIn, LogOut, MapPin, Pencil, Play, Plus, RotateCcw, Search, Sun, Timer, Trash2, UserPlus, X,
+  CircleCheck, CloudUpload, Compass, Eraser, Link2, LogIn, LogOut, MapPin, Pencil, Play, Plus, RotateCcw, Search, Sun, Timer, Trash2, X,
 } from 'lucide-react';
 import '@fontsource-variable/archivo/wdth.css';
 import './styles.css';
@@ -88,6 +88,7 @@ function cycleDialogFocus(event, dialogRef) {
 }
 
 // The 3D layers load after first paint; the page is complete without them.
+const Backdrop = lazy(() => import('./three/Backdrop.jsx'));
 const FocusRing = lazy(() => import('./three/FocusRing.jsx'));
 
 const hasWebGL = (() => {
@@ -96,6 +97,8 @@ const hasWebGL = (() => {
     return Boolean(window.WebGLRenderingContext && (canvas.getContext('webgl2') || canvas.getContext('webgl')));
   } catch { return false; }
 })();
+// SVG-filter refraction behind backdrop-filter only renders in Chromium; elsewhere glass stays frosted.
+const canRefract = Boolean(navigator.userAgentData?.brands?.some((entry) => /Chromium/i.test(entry.brand)));
 
 class GLBoundary extends Component {
   state = { failed: false };
@@ -112,6 +115,18 @@ function useMedia(query) {
     return () => list.removeEventListener('change', sync);
   }, [query]);
   return matches;
+}
+
+// Liquid glass, after liquid-glass-js: low-frequency noise displaces the live backdrop before it is
+// blurred, so panels bend the moving sky behind them instead of a static page snapshot.
+function LiquidGlassFilter() {
+  return <svg className="sr-only" aria-hidden="true" focusable="false">
+    <filter id="liquid-glass" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="2" seed="11" result="noise"/>
+      <feGaussianBlur in="noise" stdDeviation="2" result="soft"/>
+      <feDisplacementMap in="SourceGraphic" in2="soft" scale="34" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </svg>;
 }
 
 function App() {
@@ -675,6 +690,7 @@ function App() {
   const show3D = hasWebGL && !reducedTransparency;
   // Someone trying the sample plan without an account.
   const visitor = Boolean(authClient && account.checked && !account.user && !locked);
+  useEffect(() => { document.documentElement.classList.toggle('can-refract', canRefract && !reducedTransparency); }, [reducedTransparency]);
   useEffect(() => {
     document.title = timer.running || (timer.seconds > 0 && !timer.complete) ? `${displayTimeText} · ${focusTask?.title || 'Focus'} · StudyFlow` : 'StudyFlow';
   }, [displayTimeText, timer.running, timer.seconds, timer.complete, focusTask?.title]);
@@ -687,8 +703,10 @@ function App() {
 
   return <div className="app">
     <a className="skip-link" href="#main-content">Skip to main content</a>
+    <LiquidGlassFilter/>
     <div className="backdrop" aria-hidden="true">
       <div className="backdrop-fallback"/>
+      {show3D && <GLBoundary><Suspense fallback={null}><Backdrop key={theme} theme={theme} still={reducedMotion} focus={timer.running}/></Suspense></GLBoundary>}
     </div>
     <header className="board-header">
       <div className="header-inner">
@@ -698,9 +716,7 @@ function App() {
         </nav>
         <div className="header-end">
           <button type="button" className={`sync-chip ${refreshing ? 'is-syncing' : apiOnline === true ? 'is-live' : apiOnline === false ? 'is-offline' : ''}`} onClick={refresh} disabled={refreshing} aria-label={apiOnline === false ? 'Offline. Try to reconnect' : 'Up to date. Sync now'} title="Sync now"><span className="sync-dot" aria-hidden="true"/><span className="sync-label" role="status" aria-live="polite">{refreshing ? 'Syncing' : apiOnline === null ? 'Connecting' : apiOnline ? 'Synced' : 'Offline'}</span></button>
-          {visitor && <button type="button" className="header-signin" onClick={() => { setOpenMenu(null); setAccountOpen('signin'); }}>Sign in</button>}
-          {visitor && <button type="button" className="header-save header-start" aria-label="Start free: create an account" title="Create a free account and get a plan of your own" onClick={() => { setOpenMenu(null); setAccountOpen('create'); }}><UserPlus aria-hidden="true"/><span className="header-save-label">Start free</span></button>}
-          {authClient && account.checked && account.user && !account.saved && !locked && <button type="button" className="header-save" aria-label="Save this plan to your account" title="Keep this plan and open it on any device" onClick={() => { setOpenMenu(null); claimPlan().catch(() => setError('Could not save your plan. Please try again.')); }}><CloudUpload aria-hidden="true"/><span className="header-save-label">Save plan</span></button>}
+          {authClient && account.checked && !(account.user && account.saved) && !locked && <button type="button" className="header-save" aria-label={account.user ? 'Save this plan to your account' : 'Save your plan'} title="Keep this plan and open it on any device" onClick={() => { setOpenMenu(null); if (account.user) claimPlan().catch(() => setError('Could not save your plan. Please try again.')); else setAccountOpen('create'); }}><CloudUpload aria-hidden="true"/><span className="header-save-label">Save plan</span></button>}
           <time className="clock" dateTime={now.toISOString()} aria-label={`Current time ${clockText}`}>{clockText}<span>{now.toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' })}</span></time>
           
           <button className="theme-switch" type="button" role="switch" aria-checked={theme === 'dark'} aria-label="Dark mode" title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><span className="theme-knob" aria-hidden="true">{theme === 'dark' ? <Moon/> : <Sun/>}</span></button>
@@ -715,13 +731,9 @@ function App() {
               <button className="menu-item" type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun/> : <Moon/>} {theme === 'dark' ? 'Light' : 'Dark'} mode</button>
               {authClient && account.checked && (account.user && account.saved
                 ? <div className="account-status"><CircleCheck aria-hidden="true"/><span>Saved to your account<small>{account.user.email}</small></span></div>
-                : account.user
-                  ? <button className="menu-item menu-item-accent" type="button" onClick={() => { setOpenMenu(null); claimPlan().catch(() => setError('Could not save your plan. Please try again.')); }}><CloudUpload/> Save this plan to your account</button>
-                  : <>
-                    <button className="menu-item menu-item-accent" type="button" onClick={() => { setOpenMenu(null); setAccountOpen('create'); }}><UserPlus/> Create a free account</button>
-                    <button className="menu-item" type="button" onClick={() => { setOpenMenu(null); setAccountOpen('signin'); }}><LogIn/> Sign in</button>
-                  </>)}
-              {visitor && <span className="menu-note">You’re trying StudyFlow with a sample week. An account gives you a plan of your own on any device.</span>}
+                : <button className="menu-item menu-item-accent" type="button" onClick={() => { setOpenMenu(null); if (account.user) claimPlan().catch(() => setError('Could not save your plan. Please try again.')); else setAccountOpen('create'); }}><CloudUpload/> {account.user ? 'Save this plan to your account' : 'Save your plan'}</button>)}
+              {visitor && <button className="menu-item" type="button" onClick={() => { setOpenMenu(null); setAccountOpen('signin'); }}><LogIn/> Sign in</button>}
+              {authClient && !account.user && account.checked && <span className="menu-note">Sign in to keep this plan and open it on any device.</span>}
               {!(account.user && account.saved) && <button className="menu-item" type="button" onClick={async () => { try { await navigator.clipboard.writeText(workspaceLink()); setLinkCopied(true); } catch { window.prompt('Open this link on your other device:', workspaceLink()); } }}><Link2/> {linkCopied ? 'Link copied' : 'Use on another device'}</button>}
               {linkCopied && !(account.user && account.saved) && <span className="profile-saved" role="status">Open the link on your phone or laptop to see this same plan. Keep it private: anyone with it can see and edit your plan.</span>}
               {account.user && account.saved && <span className="menu-note">Sign in on your phone or laptop to open this plan there.</span>}
