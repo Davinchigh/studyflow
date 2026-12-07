@@ -20,6 +20,61 @@ function countdown(iso, todayIso) {
   return gap === 0 ? 'today' : gap === 1 ? 'tomorrow' : `in ${gap} days`;
 }
 
+const SHORT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** Shrink a photo to at most 1600px on its long side and return { data (base64), mime }. Keeps uploads small and fast. */
+async function shrinkPhoto(file) {
+  if (!file.type.startsWith('image/')) return null;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return { data: canvas.toDataURL('image/jpeg', 0.85).split(',')[1], mime: 'image/jpeg' };
+  } catch {
+    // Formats the browser can't draw (some HEIC photos): send the original if it's small enough.
+    if (file.size > 2_800_000) return null;
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    return { data, mime: file.type || 'image/jpeg' };
+  }
+}
+
+const readBase64 = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(',')[1]);
+  reader.onerror = reject;
+  reader.readAsDataURL(file);
+});
+
+const ext = (file) => (file.name.split('.').pop() || '').toLowerCase();
+const OFFICE = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'pages', 'numbers'];
+const TEXT_TYPES = { txt: 'text/plain', csv: 'text/csv', tsv: 'text/plain', md: 'text/plain', html: 'text/html', htm: 'text/html' };
+
+/** Turn any supported timetable file into { data (base64), mime }, or a string explaining why not. */
+async function prepareTimetable(file) {
+  const kind = ext(file);
+  if (file.type === 'application/pdf' || kind === 'pdf') {
+    if (file.size > 3_200_000) return 'That PDF is over 3 MB. Upload only the page with your timetable, or take a screenshot of it.';
+    return { data: await readBase64(file), mime: 'application/pdf' };
+  }
+  if (TEXT_TYPES[kind] || file.type.startsWith('text/')) {
+    if (file.size > 500_000) return 'That file is too large. Copy just the timetable part into a smaller file.';
+    return { data: await readBase64(file), mime: TEXT_TYPES[kind] || 'text/plain' };
+  }
+  if (OFFICE.includes(kind)) return 'Word, Excel and PowerPoint files can’t be read directly. Save it as a PDF (File, then Save as or Export, then PDF) and upload that.';
+  if (file.type.startsWith('image/') || ['heic', 'heif', 'jpg', 'jpeg', 'png', 'webp'].includes(kind)) {
+    return (await shrinkPhoto(file)) || 'That photo is too large to send. Take a screenshot of it and try again.';
+  }
+  return 'I can read photos, screenshots, PDFs, text or CSV files and .ics calendars. Save your timetable as one of those and try again.';
+}
+
 const EMPTY_FORM = (todayIso) => ({ kind: 'class', title: '', subject: '', weekday: (localDate(todayIso).getDay() + 6) % 7, date: todayIso, start_time: '09:00', end_time: '10:00', location: '' });
 
 export default function Schedule({ api, agenda, events, tasks, subjects, todayIso, subjectTone, reminders, onChanged, onError }) {
@@ -28,7 +83,9 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [note, setNote] = useState('');
-  const fileRef = useRef(null);
+  const photoRef = useRef(null);
+  const [reading, setReading] = useState(false);
+  const [review, setReview] = useState(null);
 
   const week = useMemo(() => {
     const days = [];
@@ -75,9 +132,9 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
     }
   }
 
-  async function importFile(event) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
+  async function importFile(event, picked) {
+    const file = picked || event.target.files?.[0];
+    if (!picked) event.target.value = '';
     if (!file) return;
     if (file.size > 2_000_000) { setNote('That file is too large. Export a single calendar, under 2 MB.'); return; }
     try {
@@ -89,6 +146,55 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
       await onChanged();
     } catch {
       onError('Could not import that calendar. Please try again.');
+    }
+  }
+
+  async function readPhoto(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (ext(file) === 'ics' || file.type === 'text/calendar') { await importFile(event, file); return; }
+    setReading(true);
+    setReview(null);
+    setNote('');
+    try {
+      const photo = await prepareTimetable(file);
+      if (typeof photo === 'string') { setNote(photo); return; }
+      const response = await apiFetch(`${api}/timetable/photo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: photo.data, mime: photo.mime }) });
+      const result = await response.json();
+      if (!response.ok) { setNote(result.detail || 'Could not read that file. Please try again.'); return; }
+      if (!result.items.length) { setNote(result.note || 'I couldn’t find any classes in that file.'); return; }
+      setReview({ note: result.note, items: result.items.map((item, index) => ({ ...item, key: index, keep: true })) });
+      requestAnimationFrame(() => document.querySelector('.photo-review')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    } catch {
+      onError('Could not read that file. Check your connection and try again.');
+    } finally {
+      setReading(false);
+    }
+  }
+
+  const editItem = (key, field) => (event) => setReview((current) => ({ ...current,
+    items: current.items.map((item) => (item.key === key ? { ...item, [field]: event.target.type === 'checkbox' ? event.target.checked : event.target.value } : item)) }));
+
+  async function addReviewed() {
+    const chosen = review.items.filter((item) => item.keep && item.title.trim().length >= 2 && item.start_time);
+    if (!chosen.length) { setReview(null); return; }
+    setSaving(true);
+    try {
+      const items = chosen.map(({ kind, title, subject, weekday, date, start_time, end_time, location }) => ({
+        kind, title: title.trim(), subject: (subject || title).trim().slice(0, 60), location: (location || '').trim(),
+        start_time, end_time: end_time || null, ...(kind === 'class' ? { weekday: Number(weekday) } : { date }) }));
+      const response = await apiFetch(`${api}/events/batch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error('batch failed');
+      const parts = [result.class && `${result.class} class${result.class === 1 ? '' : 'es'}`, result.test && `${result.test} test${result.test === 1 ? '' : 's'}`].filter(Boolean);
+      setNote(`Added ${parts.join(' and ') || 'nothing new'}.${result.study_sessions ? ` Planned ${result.study_sessions} study sessions before tests.` : ''}${result.skipped ? ` Skipped ${result.skipped} already in your plan.` : ''}`);
+      setReview(null);
+      await onChanged();
+    } catch {
+      onError('Could not add those. Please try again.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -126,12 +232,36 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
     <div className="section-head">
       <div><h2 id="schedule-heading">Schedule</h2><p>Classes, tests and academic dates. Tests get study sessions planned before them.</p></div>
       <div className="schedule-actions">
-        <input ref={fileRef} type="file" accept=".ics,text/calendar" className="sr-only" tabIndex={-1} onChange={importFile} aria-hidden="true"/>
-        <button className="button button-quiet" type="button" onClick={() => fileRef.current?.click()}><Upload/> Import calendar</button>
+        <input ref={photoRef} type="file" accept="image/*,.heic,.heif,.pdf,application/pdf,.ics,text/calendar,.txt,.csv,.tsv,text/plain,text/csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx" className="sr-only" tabIndex={-1} onChange={readPhoto} aria-hidden="true"/>
+        <button className="button button-quiet" type="button" onClick={() => photoRef.current?.click()} disabled={reading}><Upload/> {reading ? 'Reading…' : 'Upload timetable'}</button>
         <button className="button button-ink" type="button" onClick={() => (adding ? closeForm() : (setAdding(true), setNote('')))} aria-expanded={adding}>{adding ? <><X/> Close</> : <><CalendarPlus/> Add</>}</button>
       </div>
     </div>
     {note && <p className="schedule-note" role="status">{note}</p>}
+    {reading && <p className="schedule-note" role="status">Reading your timetable. This takes a few seconds.</p>}
+
+    {review && <div className="panel photo-review">
+      <div className="photo-review-head">
+        <div><h3>Check what I read</h3><p>Fix anything that’s wrong and untick what you don’t want. Nothing is added until you confirm.</p></div>
+      </div>
+      {review.note && <p className="photo-review-note">{review.note}</p>}
+      <ul className="photo-review-list">{review.items.map((item) => <li key={item.key} className={item.keep ? '' : 'is-off'}>
+        <input type="checkbox" checked={item.keep} onChange={editItem(item.key, 'keep')} aria-label={`Keep ${item.title}`}/>
+        <em className={`tag review-kind ${item.kind === 'test' ? 'tag-today' : 'tag-scheduled'}`}>{KIND_LABEL[item.kind]}</em>
+        <label className="review-name"><span className="sr-only">Name</span><input value={item.title} maxLength="120" onChange={editItem(item.key, 'title')}/></label>
+        {item.kind === 'class'
+          ? <label><span className="sr-only">Day</span><select className="select" value={item.weekday} onChange={editItem(item.key, 'weekday')}>{SHORT_DAYS.map((day, index) => <option key={day} value={index}>{day}</option>)}</select></label>
+          : <label><span className="sr-only">Date</span><input type="date" value={item.date} min={todayIso} onChange={editItem(item.key, 'date')}/></label>}
+        <label><span className="sr-only">Starts</span><input type="time" value={item.start_time} onChange={editItem(item.key, 'start_time')}/></label>
+        <label><span className="sr-only">Ends</span><input type="time" value={item.end_time || ''} onChange={editItem(item.key, 'end_time')}/></label>
+        <label className="review-room"><span className="sr-only">Room</span><input value={item.location || ''} maxLength="120" placeholder="Room" onChange={editItem(item.key, 'location')}/></label>
+      </li>)}</ul>
+      <p className="photo-review-privacy">Read by Google Gemini. Your file isn’t stored by StudyFlow.</p>
+      <div className="modal-actions">
+        <button className="button button-quiet" type="button" onClick={() => setReview(null)} disabled={saving}>Cancel</button>
+        <button className="button button-ink" type="button" onClick={addReviewed} disabled={saving || !review.items.some((item) => item.keep)}>{saving ? 'Adding…' : `Add ${review.items.filter((item) => item.keep).length} to my timetable`}</button>
+      </div>
+    </div>}
 
     {adding && <form className="panel event-form" onSubmit={submit}>
       {editingId && <p className="event-form-title">{form.kind === 'class' ? `Editing this class on ${WEEKDAYS[form.weekday]}s` : `Editing ${form.title}`}</p>}
@@ -154,7 +284,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
       <div className="panel agenda">
         <h3>Next 7 days</h3>
         {agenda.length === 0
-          ? <div className="agenda-empty"><b>No classes or tests yet.</b><span>Add them one by one, import your timetable as an .ics file (Google Calendar: Settings › Import & export › Export; Outlook: Save calendar), or tell the assistant: “class Statistics Mon Wed 9-11”.</span></div>
+          ? <div className="agenda-empty"><b>No classes or tests yet.</b><span>Press Upload timetable and choose a photo, screenshot or PDF of your timetable, or an .ics calendar file. You can also add classes one by one, or tell the assistant, like “I have Statistics on Mondays and Wednesdays, 9 to 11”.</span></div>
           : <ol className="agenda-days">{week.map((day) => <li key={day.iso} className={day.iso === todayIso ? 'is-today' : ''}>
             <h4>{dayLabel(day.iso, todayIso)}{day.iso === todayIso && <span>{fmtDay(day.iso)}</span>}</h4>
             {day.items.length === 0 ? <p className="agenda-free">No classes today.</p> : <ul>{day.items.map((item) => <li key={`${item.id}-${item.date}`} className={`agenda-item kind-${item.kind}`}>

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import {
   CalendarClock, CalendarDays, CalendarRange, History, ChartNoAxesColumn, Check, ChevronDown, ListChecks, Moon, Pause,
-  CircleCheck, CloudUpload, Link2, LogOut, MapPin, Pencil, Play, Plus, RotateCcw, Search, Sun, Timer, Trash2, X,
+  CircleCheck, CloudUpload, Compass, Eraser, Link2, LogOut, MapPin, Pencil, Play, Plus, RotateCcw, Search, Sun, Timer, Trash2, X,
 } from 'lucide-react';
 import '@fontsource-variable/archivo/wdth.css';
 import './styles.css';
@@ -13,6 +13,7 @@ import { useReminders } from './reminders.js';
 import { API, apiFetch, switchWorkspace, workspaceLink } from './api.js';
 import { authClient, currentUser, forgetToken } from './auth.js';
 import AccountDialog, { CLAIM_PENDING } from './AccountDialog.jsx';
+import { Tour, WelcomeChoice } from './Onboarding.jsx';
 
 // Back from a password-reset email: read the token (or error) once and clear it from the address bar.
 function takeResetReturn() {
@@ -163,6 +164,9 @@ function App() {
   const [account, setAccount] = useState({ user: null, saved: false, checked: !authClient });
   const [accountOpen, setAccountOpen] = useState(() => (authClient && resetReturn ? (resetReturn.failed ? 'forgot' : 'reset') : false));
   const [accountNote, setAccountNote] = useState('');
+  // New account: 'welcome' asks to start blank or keep the plan, then 'tour' walks through the basics.
+  const [onboarding, setOnboarding] = useState(null);
+  const [clearing, setClearing] = useState(false);
   const [locked, setLocked] = useState(false);
   const [agenda, setAgenda] = useState([]);
   const [events, setEvents] = useState([]);
@@ -244,7 +248,8 @@ function App() {
     if (result.switched) { switchWorkspace(result.workspace); return; }
     setLocked(false);
     setAccount((current) => ({ ...current, saved: true }));
-    setAccountNote('Plan saved to your account. Sign in on any device to open it.');
+    if (result.created) setOnboarding('welcome');
+    else setAccountNote('Plan saved to your account. Sign in on any device to open it.');
     await refresh();
   }
 
@@ -426,6 +431,33 @@ function App() {
     setProfileName(nextName);
     setProfileDraft(nextName);
     setProfileSaved(true);
+  }
+
+  async function clearPlan() {
+    const response = await apiFetch(`${API}/plan/clear`, { method: 'POST' });
+    if (!response.ok) throw new Error('Could not clear the plan');
+    setFilter('All');
+    setQuery('');
+    await refresh();
+  }
+
+  async function startBlank() {
+    setClearing(true);
+    try {
+      await clearPlan();
+      setOnboarding('tour');
+    } catch {
+      setError('Could not clear the sample week. You can do it later from your profile menu.');
+      setOnboarding('tour');
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  async function blankFromMenu() {
+    if (!window.confirm('Start a blank plan? This removes every task, class and focus session in this plan.')) return;
+    setOpenMenu(null);
+    try { await clearPlan(); } catch { setError('Could not clear the plan. Please try again.'); }
   }
 
   async function resetDemo() {
@@ -700,6 +732,8 @@ function App() {
               {!(account.user && account.saved) && <button className="menu-item" type="button" onClick={async () => { try { await navigator.clipboard.writeText(workspaceLink()); setLinkCopied(true); } catch { window.prompt('Open this link on your other device:', workspaceLink()); } }}><Link2/> {linkCopied ? 'Link copied' : 'Use on another device'}</button>}
               {linkCopied && !(account.user && account.saved) && <span className="profile-saved" role="status">Open the link on your phone or laptop to see this same plan. Keep it private: anyone with it can see and edit your plan.</span>}
               {account.user && account.saved && <span className="menu-note">Sign in on your phone or laptop to open this plan there.</span>}
+              <button className="menu-item" type="button" onClick={() => { setOpenMenu(null); setOnboarding('tour'); }}><Compass/> Take the tour</button>
+              <button className="menu-item" type="button" onClick={blankFromMenu}><Eraser/> Start a blank plan</button>
               <button className="menu-item" type="button" onClick={resetDemo}><RotateCcw/> Load a sample week</button>
               {account.user && <button className="menu-item" type="button" onClick={signOutAccount}><LogOut/> Sign out</button>}
             </form>}
@@ -859,7 +893,7 @@ function App() {
           </div>
         </div>
       </section>
-      <footer className="footer"><span>© {now.getFullYear()} StudyFlow · Built by Benedict Frimpong Boateng</span><span className="test-note">Test version. Your plan is private to this browser; please don’t add sensitive personal information.</span><span className="shortcuts">Press <kbd>N</kbd> for a new task, <kbd>/</kbd> to search</span></footer>
+      <footer className="footer"><span>© {now.getFullYear()} StudyFlow · Built by Benedict Frimpong Boateng</span><span className="test-note">Test version, so please don’t add sensitive personal information. <a href="/privacy.html">Privacy</a></span><span className="shortcuts">Press <kbd>N</kbd> for a new task, <kbd>/</kbd> to search</span></footer>
     </main>
 
     {accountOpen && <AccountDialog initialMode={accountOpen} resetToken={resetReturn?.token || ''} notice={accountOpen === 'forgot' && resetReturn?.failed ? 'That reset link has expired or was already used. Ask for a new one below.' : ''} onClose={() => setAccountOpen(false)} onSignedIn={afterSignIn}/>}
@@ -876,6 +910,8 @@ function App() {
       <div className="modal-actions">{editingTask && <button type="button" className="button button-quiet button-delete" onClick={() => { const id = editingTask.id; closeModal(); deleteTask(id); }}><Trash2/> Delete</button>}<button type="button" className="button button-quiet" onClick={closeModal}>Cancel</button><button className="button button-ink" disabled={saving}>{saving ? 'Saving…' : editingTask ? 'Save changes' : 'Add task'}</button></div>
     </form></div>}
     {!locked && <Assistant api={API} onChanged={refresh}/>}
+    {onboarding === 'welcome' && <WelcomeChoice busy={clearing} onBlank={startBlank} onKeep={() => setOnboarding('tour')}/>}
+    {onboarding === 'tour' && <Tour taskCount={tasks.length} paused={modal} onAddTask={openModal} onClose={() => setOnboarding(null)}/>}
     {reminders.toasts.length > 0 && <div className="toasts" role="region" aria-label="Reminders">{reminders.toasts.map((toast) => <div key={toast.key} className={`toast kind-${toast.kind}`} role="status">
       <span className="toast-dot" aria-hidden="true"/>
       <div><b>{toast.title}</b><span>{toast.body}</span></div>

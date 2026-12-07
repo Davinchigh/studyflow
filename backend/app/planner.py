@@ -281,7 +281,7 @@ def extract_when(text: str, today: date):
 
 
 HELP = (
-    "I update your plan from short messages. I'm a simple command helper, not an AI model. Try:\n"
+    "Here are messages I always understand:\n"
     "• class Statistics Mon Wed 9-11 in Room B2\n"
     "• test Database Systems on Friday 2pm\n"
     "• task Read chapter 5 for Statistics due tomorrow 40m\n"

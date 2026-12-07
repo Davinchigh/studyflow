@@ -60,6 +60,17 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.api("DELETE", f"/api/tasks/{task['id']}")[0], 204)
         self.assertEqual(self.api("DELETE", f"/api/tasks/{task['id']}")[0], 404)
 
+    def test_a_new_plan_has_the_sample_week_and_can_be_cleared_for_good(self):
+        self.assertGreater(len(self.api("GET", "/api/tasks")[1]), 0)
+        self.assertEqual(self.api("POST", "/api/plan/clear")[0], 200)
+        self.assertEqual(self.api("GET", "/api/tasks")[1], [])
+        self.assertEqual(self.api("GET", "/api/events")[1], [])
+        # A new server instance opening this plan must not put the sample week back.
+        main._ready.clear()
+        self.assertEqual(self.api("GET", "/api/tasks")[1], [])
+        self.assertEqual(self.api("POST", "/api/demo/reset")[0], 200)
+        self.assertGreater(len(self.api("GET", "/api/tasks")[1]), 0)
+
     def test_invalid_input_is_refused(self):
         status, _ = self.api("POST", "/api/tasks", {"title": "x", "subject": "D",
                                                     "due_date": "soon", "estimated_minutes": 0})

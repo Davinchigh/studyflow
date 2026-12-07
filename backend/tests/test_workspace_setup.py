@@ -93,7 +93,7 @@ class ClaimTests(unittest.TestCase):
 
     def test_claims_save_once_and_refuse_someone_elses_plan(self):
         mine, other = "d" * 32, "e" * 32
-        self.assertEqual(self.claim("user-d", mine), {"workspace": mine, "switched": False})
+        self.assertEqual(self.claim("user-d", mine), {"workspace": mine, "switched": False, "created": True})
         self.assertEqual(self.claim("user-d", other), {"workspace": mine, "switched": True})
         with self.assertRaises(HTTPException) as refused:
             self.claim("user-e", mine)

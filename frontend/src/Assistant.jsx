@@ -3,7 +3,7 @@ import { MessageSquareText, SendHorizontal, Undo2, X } from 'lucide-react';
 import { apiFetch } from './api.js';
 
 const STORE = 'studyflow-assistant';
-const GREETING = { from: 'bot', text: 'Tell me about your classes, tests and tasks, and I’ll update your plan. Try “test Statistics on Friday 2pm” or “what’s today”.' };
+const GREETING = { from: 'bot', text: 'Tell me what’s coming up, the way you’d say it to a friend. For example: “I’ve got an economics essay due Friday and a stats exam next Tuesday at 2.” I’ll add it to your plan.' };
 const SUGGESTIONS = ['What’s today', 'What’s next', 'This week', 'Help'];
 
 export default function Assistant({ api, onChanged }) {
@@ -55,13 +55,14 @@ export default function Assistant({ api, onChanged }) {
       {open ? <X/> : <MessageSquareText/>}<span>Assistant</span>
     </button>
     {open && <section className="assistant" id="assistant-panel" role="dialog" aria-label="StudyFlow assistant">
-      <header className="assistant-head"><div><b>Assistant</b><small>Updates your plan from short messages</small></div><button type="button" className="icon-button" onClick={() => { setOpen(false); launcher.current?.focus(); }} aria-label="Close assistant"><X/></button></header>
+      <header className="assistant-head"><div><b>Assistant</b><small>Type it the way you’d say it</small></div><button type="button" className="icon-button" onClick={() => { setOpen(false); launcher.current?.focus(); }} aria-label="Close assistant"><X/></button></header>
       <ol className="assistant-log" ref={log} aria-live="polite">{messages.map((message, index) => <li key={index} className={`bubble from-${message.from} ${message.changed ? 'is-changed' : ''} ${message.error ? 'is-error' : ''}`}>{message.text}{message.changed && <span className="bubble-note"><small>Plan updated</small>{message.undoable && index === lastChange && <button type="button" className="bubble-undo" onClick={() => send('undo')} disabled={busy}><Undo2/> Undo</button>}</span>}</li>)}{busy && <li className="bubble from-bot is-typing" aria-label="Thinking"><span/><span/><span/></li>}</ol>
       <div className="assistant-chips">{SUGGESTIONS.map((chip) => <button key={chip} type="button" onClick={() => send(chip)} disabled={busy}>{chip}</button>)}</div>
       <form className="assistant-input" onSubmit={(event) => { event.preventDefault(); send(draft); }}>
-        <input ref={input} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="e.g. class Statistics Mon Wed 9-11" maxLength="500" aria-label="Message the assistant"/>
+        <input ref={input} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="e.g. stats exam next Friday at 2" maxLength="500" aria-label="Message the assistant"/>
         <button type="submit" className="icon-button" disabled={busy || !draft.trim()} aria-label="Send"><SendHorizontal/></button>
       </form>
+      <p className="assistant-foot">Uses Google Gemini. Don’t share personal details.</p>
     </section>}
   </>;
 }

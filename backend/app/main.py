@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import auth, planner
+from . import ai, auth, planner
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 # Single-database path, used by local scripts and tests that call the functions directly.
@@ -31,6 +31,9 @@ RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "240"))
 # workspaces a day, and when the cap is reached, unsaved workspaces left unopened this long are freed.
 NEW_WORKSPACES_PER_IP_PER_DAY = int(os.getenv("NEW_WORKSPACES_PER_IP_PER_DAY", "5"))
 WORKSPACE_IDLE_DAYS = int(os.getenv("WORKSPACE_IDLE_DAYS", "30"))
+# Daily allowances for the free Gemini quota, per plan and per network, so one person can't use it up for everyone.
+AI_MESSAGES_PER_DAY = int(os.getenv("AI_MESSAGES_PER_DAY", "40"))
+AI_PHOTOS_PER_DAY = int(os.getenv("AI_PHOTOS_PER_DAY", "6"))
 # Hosted: a Postgres URL (e.g. Neon). Each workspace is then a schema instead of a SQLite file.
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 WORKSPACE_ID = re.compile(r"^[a-f0-9]{32}$")
@@ -76,7 +79,7 @@ def _setup_conflicts():
     return (errors.UniqueViolation, errors.DuplicateSchema, errors.DuplicateTable)
 
 
-def initialize(path=DB_PATH, attempts=3):
+def initialize(path=DB_PATH, attempts=3, seed=True):
     """Create and seed a workspace on first use, safe against simultaneous first requests.
 
     A new visitor's first page load sends several requests at once. pg.Connection.ensure_schema
@@ -87,7 +90,7 @@ def initialize(path=DB_PATH, attempts=3):
     conflicts = _setup_conflicts()
     for attempt in range(1, attempts + 1):
         try:
-            return _create_workspace(path)
+            return _create_workspace(path, seed)
         except conflicts:
             if attempt == attempts:
                 raise
@@ -95,7 +98,7 @@ def initialize(path=DB_PATH, attempts=3):
             time.sleep(0.1 * attempt)
 
 
-def _create_workspace(path):
+def _create_workspace(path, seed=True):
     if not DATABASE_URL:
         path.parent.mkdir(parents=True, exist_ok=True)
     # One transaction: the lock is held until commit, so a second request cannot see the
@@ -139,8 +142,8 @@ def _create_workspace(path):
             snapshot TEXT NOT NULL,
             created_at TEXT NOT NULL
         )""")
-        count = db.execute("SELECT COUNT(*) FROM study_tasks").fetchone()[0]
-        if count == 0:
+        # Only a brand-new plan gets the sample week. An existing plan someone emptied stays empty.
+        if seed and db.execute("SELECT COUNT(*) FROM study_tasks").fetchone()[0] == 0:
             seed_demo(db)
 
 
@@ -342,7 +345,7 @@ def _workspace_db(workspace: str, ip: str = "unknown"):
                 created = True
             if not DATABASE_URL:
                 DATA_DIR.mkdir(parents=True, exist_ok=True)
-            initialize(target)
+            initialize(target, seed=created)
         with _ready_lock:
             _ready.add(target)
     _note_use(workspace, ip, created)
@@ -379,6 +382,14 @@ def _accounts():
                 ip_key TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 last_seen TEXT NOT NULL
+            )""")
+            # How many AI requests each plan and each network (hashed) made per day.
+            conn.execute("""CREATE TABLE IF NOT EXISTS ai_usage (
+                who TEXT NOT NULL,
+                day TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                uses INTEGER NOT NULL,
+                PRIMARY KEY (who, day, kind)
             )""")
         _accounts_ready = True
     return database(ACCOUNTS_DB)
@@ -442,6 +453,8 @@ async def _scoped_request(request: Request, call_next):
                                  "code": "too_many_new"}, status_code=429)
         if db_path is None:
             return JSONResponse({"detail": "StudyFlow's test is full right now. Please try again later."}, status_code=503)
+    request.state.workspace = workspace
+    request.state.network = _ip_key(_client_ip(request))
     token = current_db.set(db_path)
     user_token = current_user.set(user)
     try:
@@ -536,7 +549,8 @@ def claim_workspace(request: Request):
             raise HTTPException(status_code=409, detail="This plan already belongs to another account.")
     with _owners_lock:
         _owners[workspace] = (user, time.monotonic())
-    return {"workspace": workspace, "switched": False}
+    # created: this account is new, so the app can offer a fresh start and a short tour.
+    return {"workspace": workspace, "switched": False, "created": True}
 
 
 @app.get("/api/health")
@@ -611,13 +625,25 @@ def delete_task(task_id: int):
             raise HTTPException(status_code=404, detail="Study task not found")
 
 
+def _empty_plan(db):
+    db.execute("DELETE FROM study_tasks")
+    db.execute("DELETE FROM focus_sessions")
+    db.execute("DELETE FROM events")
+    db.execute("DELETE FROM assistant_undo")
+
+
+@app.post("/api/plan/clear")
+def clear_plan():
+    """Remove every task, session and timetable entry so the student starts with a blank plan."""
+    with database() as db:
+        _empty_plan(db)
+    return {"status": "cleared"}
+
+
 @app.post("/api/demo/reset")
 def reset_demo():
     with database() as db:
-        db.execute("DELETE FROM study_tasks")
-        db.execute("DELETE FROM focus_sessions")
-        db.execute("DELETE FROM events")
-        db.execute("DELETE FROM assistant_undo")
+        _empty_plan(db)
         seed_demo(db)
     return {"status": "reset"}
 
@@ -763,9 +789,45 @@ def _restore(db, snapshot):
             db.reset_ids(table)
 
 
+def _take_ai_allowance(request: Request, kind: str) -> bool:
+    """Count one AI request against this plan and this network. False when either is used up today."""
+    limit = AI_PHOTOS_PER_DAY if kind == "photo" else AI_MESSAGES_PER_DAY
+    today = date.today().isoformat()
+    who = [f"ws:{request.state.workspace}", f"net:{request.state.network}"]
+    with _accounts() as db:
+        for key in who:
+            row = db.execute("SELECT uses FROM ai_usage WHERE who=? AND day=? AND kind=?", (key, today, kind)).fetchone()
+            if row and row["uses"] >= limit:
+                return False
+        for key in who:
+            db.execute("INSERT INTO ai_usage(who,day,kind,uses) VALUES(?,?,?,1) "
+                       "ON CONFLICT(who,day,kind) DO UPDATE SET uses=ai_usage.uses+1", (key, today, kind))
+        # Yesterday's counts are no longer needed.
+        db.execute("DELETE FROM ai_usage WHERE day < ?", ((date.today() - timedelta(days=2)).isoformat(),))
+    return True
+
+
+# Messages that already read as a StudyFlow command go straight to the parser: faster, and they save free AI quota.
+COMMAND_START = re.compile(
+    r"^\s*(help|\?|class|lecture|lab|tutorial|test|exam|quiz|midterm|event|task|todo|move|reschedule|done|"
+    r"delete|remove|what'?s|whats|this week|today|tomorrow|next)\b", re.I)
+
+
+def _run_commands(db, commands, today, now_iso):
+    replies, changed = [], False
+    for command in commands:
+        result = planner.handle_message(db, command, today, now_iso)
+        if result["reply"].startswith("I didn't understand"):
+            continue
+        replies.append(result["reply"])
+        changed = changed or result["changed"]
+    return replies, changed
+
+
 @app.post("/api/assistant")
-def assistant(payload: AssistantMessage):
+def assistant(payload: AssistantMessage, request: Request):
     now_iso = datetime.now(timezone.utc).isoformat()
+    today = date.today()
     with database() as db:
         if re.match(r"^\s*(undo|undo that|take that back|revert)\s*[.!]?\s*$", payload.message, re.I):
             saved = db.execute("SELECT * FROM assistant_undo WHERE id=1").fetchone()
@@ -776,12 +838,122 @@ def assistant(payload: AssistantMessage):
             return {"reply": f"Undone: {saved['label']}", "changed": True, "undoable": False}
         # Keep the plan as it was before this message, so one undo can put it back.
         before = _snapshot(db)
-        result = planner.handle_message(db, payload.message, date.today(), now_iso)
+        result = None
+        if ai.available() and not COMMAND_START.match(payload.message):
+            if not _take_ai_allowance(request, "message"):
+                result = planner.handle_message(db, payload.message, today, now_iso)
+                if result["reply"].startswith("I didn't understand"):
+                    result["reply"] = ("You've used today's free AI messages, so I can only follow short commands until tomorrow.\n"
+                                       + planner.HELP)
+            else:
+                try:
+                    subjects = [row[0] for row in db.execute(
+                        "SELECT DISTINCT subject FROM study_tasks WHERE subject != '' UNION SELECT DISTINCT subject FROM events WHERE subject != ''")]
+                    tasks = [f"{row['title']} ({row['subject']}, due {row['due_date']})" for row in db.execute(
+                        "SELECT title, subject, due_date FROM study_tasks WHERE completed=0 ORDER BY due_date LIMIT 40")]
+                    events = [f"{row['title']} ({row['kind']}{', ' + row['date'] if row['kind'] != 'class' else ''})" for row in db.execute(
+                        "SELECT DISTINCT title, kind, date FROM events WHERE kind != 'class' OR weekday IS NOT NULL ORDER BY kind, date LIMIT 40")]
+                    planned = ai.plan_commands(payload.message, today, subjects, tasks, events)
+                    replies, changed = _run_commands(db, planned["commands"], today, now_iso)
+                    words = "\n".join(([planned["reply"]] if planned["reply"] else []) + replies)
+                    result = {"reply": words or "I'm not sure what to change. Could you say it another way?", "changed": changed}
+                except ai.Unavailable:
+                    result = None  # Fall back to the command parser below.
+        if result is None:
+            result = planner.handle_message(db, payload.message, today, now_iso)
         if result["changed"]:
             db.execute("DELETE FROM assistant_undo")
             db.execute("INSERT INTO assistant_undo(id,label,snapshot,created_at) VALUES(1,?,?,?)",
                        (result["reply"].split("\n")[0][:200], before, now_iso))
         return {**result, "undoable": result["changed"]}
+
+
+class TimetablePhoto(BaseModel):
+    # Base64 file data: a photo (shrunk by the app), a PDF up to about 3 MB, or a small text/CSV file.
+    # Stays under Vercel's 4.5 MB request limit.
+    image: str = Field(min_length=20, max_length=4_400_000)
+    mime: str = Field(pattern=r"^(image/(jpeg|png|webp|heic|heif)|application/pdf|text/(plain|csv|html))$")
+
+
+TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _clean_item(item, today):
+    """Keep only well-formed classes and future tests from what the model read."""
+    kind = item.get("kind")
+    title = str(item.get("title") or "").strip()[:120]
+    start = str(item.get("start_time") or "").strip()
+    end = str(item.get("end_time") or "").strip()
+    if kind not in ("class", "test") or len(title) < 2 or not TIME.match(start):
+        return None
+    clean = {"kind": kind, "title": title, "subject": str(item.get("subject") or "").strip()[:60] or title[:60],
+             "start_time": start, "end_time": end if TIME.match(end) and end > start else None,
+             "location": str(item.get("location") or "").strip()[:120], "weekday": None, "date": None}
+    if kind == "class":
+        weekday = item.get("weekday")
+        if not isinstance(weekday, int) or not 0 <= weekday <= 6:
+            return None
+        clean["weekday"] = weekday
+    else:
+        try:
+            day = date.fromisoformat(str(item.get("date") or ""))
+        except ValueError:
+            return None
+        if day < today:
+            return None
+        clean["date"] = day.isoformat()
+    return clean
+
+
+@app.post("/api/timetable/photo")
+def read_timetable_photo(payload: TimetablePhoto, request: Request):
+    """Read classes and tests from a timetable photo. Nothing is saved: the app shows them for review first."""
+    if not ai.available():
+        raise HTTPException(status_code=503, detail="Reading timetable files isn't switched on yet. Add classes by hand or upload an .ics calendar file.")
+    if not _take_ai_allowance(request, "photo"):
+        raise HTTPException(status_code=429, detail=f"You've uploaded {AI_PHOTOS_PER_DAY} timetables today, the free daily limit. Try again tomorrow.")
+    today = date.today()
+    try:
+        result = ai.read_timetable(payload.image, payload.mime, today)
+    except ai.Unavailable:
+        raise HTTPException(status_code=503, detail="The timetable reader is busy right now. Please try again in a minute.")
+    items = [clean for clean in (_clean_item(item, today) for item in result["items"][:80] if isinstance(item, dict)) if clean]
+    note = result["note"]
+    if not items and not note:
+        note = "I couldn't find any classes or exams in that file. If it's a photo, try a clearer, straight-on one."
+    return {"items": items, "note": note}
+
+
+class TimetableItems(BaseModel):
+    items: list[EventCreate] = Field(min_length=1, max_length=80)
+
+
+@app.post("/api/events/batch", status_code=201)
+def add_events(payload: TimetableItems):
+    """Add the classes and tests a student confirmed after a photo was read."""
+    today, now_iso = date.today(), datetime.now(timezone.utc).isoformat()
+    counts = {"class": 0, "test": 0, "event": 0, "skipped": 0, "study_sessions": 0}
+    with database() as db:
+        for event in payload.items:
+            if (event.kind == "class" and event.weekday is None) or (event.kind != "class" and event.date is None):
+                counts["skipped"] += 1
+                continue
+            data = event.model_dump()
+            data["date"] = (event.date or today).isoformat()
+            if event.kind == "class":
+                data["date"] = today.isoformat()
+            duplicate = db.execute(
+                "SELECT 1 FROM events WHERE title=? AND kind=? AND COALESCE(weekday,-1)=COALESCE(?,-1) AND COALESCE(start_time,'')=COALESCE(?,'') "
+                "AND (kind='class' OR date=?)",
+                (data["title"], data["kind"], data["weekday"], data["start_time"], data["date"]),
+            ).fetchone()
+            if duplicate:
+                counts["skipped"] += 1
+                continue
+            created = _insert_event(db, data, now_iso)
+            counts[event.kind] += 1
+            counts["study_sessions"] += len(planner.plan_for_test(db, created, today, now_iso))
+    return counts
 
 
 @app.get("/api/insights")
