@@ -291,8 +291,9 @@ function App() {
     setLocked(false);
     setAccount((current) => ({ ...current, saved: true }));
     // A new account from the welcome screen starts on a fresh blank plan with the tour.
-    // Someone who was trying the sample week chooses: start blank or keep what they added.
-    if (result.created) { if (sampleMode) setOnboarding('welcome'); else await startBlank(); }
+    // Someone who was trying the sample week, or whose browser already had a plan, chooses first:
+    // nothing they added is cleared without asking.
+    if (result.created) { if (sampleMode) setOnboarding('welcome'); else if (result.existing) setOnboarding('existing'); else await startBlank(); }
     else setAccountNote('Plan saved to your account. Sign in on any device to open it.');
     await refresh();
   }
@@ -987,7 +988,7 @@ function App() {
       <div className="modal-actions">{editingTask && <button type="button" className="button button-quiet button-delete" onClick={() => { const id = editingTask.id; closeModal(); deleteTask(id); }}><Trash2/> Delete</button>}<button type="button" className="button button-quiet" onClick={closeModal}>Cancel</button><button className="button button-ink" disabled={saving}>{saving ? 'Saving…' : editingTask ? 'Save changes' : 'Add task'}</button></div>
     </form></div>}
     {!locked && !gated && <Assistant api={API} onChanged={refresh}/>}
-    {onboarding === 'welcome' && <WelcomeChoice busy={clearing} onBlank={startBlank} onKeep={() => setOnboarding('tour')}/>}
+    {(onboarding === 'welcome' || onboarding === 'existing') && <WelcomeChoice existing={onboarding === 'existing'} busy={clearing} onBlank={startBlank} onKeep={() => setOnboarding('tour')}/>}
     {onboarding === 'tour' && <Tour taskCount={tasks.length} paused={modal} onAddTask={openModal} onClose={() => setOnboarding(null)}/>}
     {!gated && reminders.toasts.length > 0 && <div className="toasts" role="region" aria-label="Reminders">{reminders.toasts.map((toast) => <div key={toast.key} className={`toast kind-${toast.kind}`} role="status">
       <span className="toast-dot" aria-hidden="true"/>

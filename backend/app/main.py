@@ -27,9 +27,9 @@ DATA_DIR = Path(os.getenv("STUDY_DATA_DIR", str(BACKEND_DIR / "data")))
 ALLOWED_ORIGINS = [origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if origin.strip()]
 MAX_WORKSPACES = int(os.getenv("MAX_WORKSPACES", "1000"))
 RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "240"))
-# One visitor must not be able to fill every workspace: each network may start only a few new
-# workspaces a day, and when the cap is reached, unsaved workspaces left unopened this long are freed.
-NEW_WORKSPACES_PER_IP_PER_DAY = int(os.getenv("NEW_WORKSPACES_PER_IP_PER_DAY", "5"))
+# One visitor must not be able to fill every workspace: each network may start only so many new
+# workspaces a day (enough for a classroom on one Wi-Fi), and when the cap is reached, unsaved workspaces left unopened this long are freed.
+NEW_WORKSPACES_PER_IP_PER_DAY = int(os.getenv("NEW_WORKSPACES_PER_IP_PER_DAY", "40"))
 WORKSPACE_IDLE_DAYS = int(os.getenv("WORKSPACE_IDLE_DAYS", "30"))
 # Daily allowances for the free Gemini quota, per plan and per network, so one person can't use it up for everyone.
 AI_MESSAGES_PER_DAY = int(os.getenv("AI_MESSAGES_PER_DAY", "40"))
@@ -551,7 +551,8 @@ def claim_workspace(request: Request):
     with _owners_lock:
         _owners[workspace] = (user, time.monotonic())
     # created: this account is new, so the app can offer a fresh start and a short tour.
-    return {"workspace": workspace, "switched": False, "created": True}
+    # existing: this browser already had a plan, so the app must ask before clearing anything.
+    return {"workspace": workspace, "switched": False, "created": True, "existing": _workspace_exists(workspace)}
 
 
 @app.get("/api/health")

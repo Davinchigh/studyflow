@@ -4,18 +4,20 @@ import { Sparkles, X } from 'lucide-react';
 export const TOUR_DONE = 'studyflow-tour-done';
 
 /** Shown once, right after a new account is made: start blank, or keep what is on screen. */
-export function WelcomeChoice({ busy, onBlank, onKeep }) {
+export function WelcomeChoice({ existing = false, busy, onBlank, onKeep }) {
   const first = useRef(null);
   useEffect(() => { first.current?.focus(); }, []);
+  // A browser that already had a plan gets keeping as the main choice, so nothing is lost by pressing Enter.
+  const blank = <button key="blank" ref={existing ? undefined : first} type="button" className={`button ${existing ? 'button-quiet' : 'button-signal'}`} onClick={onBlank} disabled={busy}>{busy ? 'One moment…' : 'Start with a blank plan'}</button>;
+  const keep = <button key="keep" ref={existing ? first : undefined} type="button" className={`button ${existing ? 'button-signal' : 'button-quiet'}`} onClick={onKeep} disabled={busy}>{existing ? 'Keep my plan' : 'Keep what’s here'}</button>;
   return <div className="modal-backdrop">
     <div className="modal welcome-dialog" role="dialog" aria-modal="true" aria-labelledby="welcome-heading">
       <span className="welcome-mark" aria-hidden="true"><Sparkles/></span>
       <h2 id="welcome-heading">Your account is ready</h2>
-      <p>The plan on screen is a sample week that shows what StudyFlow can do. Start fresh and add your own deadlines, or keep what’s here if you’ve already added your own.</p>
-      <div className="welcome-actions">
-        <button ref={first} type="button" className="button button-signal" onClick={onBlank} disabled={busy}>{busy ? 'One moment…' : 'Start with a blank plan'}</button>
-        <button type="button" className="button button-quiet" onClick={onKeep} disabled={busy}>Keep what’s here</button>
-      </div>
+      <p>{existing
+        ? 'This browser already had a plan. Keep it in your new account, or clear it and start blank. Clearing can’t be undone.'
+        : 'The plan on screen is a sample week that shows what StudyFlow can do. Start fresh and add your own deadlines, or keep what’s here if you’ve already added your own.'}</p>
+      <div className="welcome-actions">{existing ? [keep, blank] : [blank, keep]}</div>
     </div>
   </div>;
 }

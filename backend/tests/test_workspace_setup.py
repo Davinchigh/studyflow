@@ -93,11 +93,16 @@ class ClaimTests(unittest.TestCase):
 
     def test_claims_save_once_and_refuse_someone_elses_plan(self):
         mine, other = "d" * 32, "e" * 32
-        self.assertEqual(self.claim("user-d", mine), {"workspace": mine, "switched": False, "created": True})
+        self.assertEqual(self.claim("user-d", mine), {"workspace": mine, "switched": False, "created": True, "existing": False})
         self.assertEqual(self.claim("user-d", other), {"workspace": mine, "switched": True})
         with self.assertRaises(HTTPException) as refused:
             self.claim("user-e", mine)
         self.assertEqual(refused.exception.status_code, 409)
+
+    def test_a_claim_says_when_the_browser_already_had_a_plan(self):
+        had = "f1" * 16
+        main._workspace_db(had, "198.51.100.71")
+        self.assertTrue(self.claim("user-had", had)["existing"])
 
     def test_a_claim_that_loses_a_race_reads_the_winner(self):
         # Both checks miss, as if another request inserted between them and the INSERT.
