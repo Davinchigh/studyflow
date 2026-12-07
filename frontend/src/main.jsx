@@ -175,7 +175,8 @@ function App() {
   const [openMenu, setOpenMenu] = useState(null);
   const [profileSaved, setProfileSaved] = useState(false);
   const profileMenuRef = useRef(null);
-  const refreshInFlight = useRef(false);
+  const refreshInFlight = useRef(null);
+  const refreshQueued = useRef(false);
   // True while a sign-in is saving the plan, so nothing reads the plan halfway through.
   const signingIn = useRef(false);
   const showPlanRef = useRef(false);
@@ -219,10 +220,29 @@ function App() {
   const modalRef = useRef(null);
   const openerRef = useRef(null);
 
-  async function refresh() {
-    if (refreshInFlight.current) return;
-    refreshInFlight.current = true;
-    setRefreshing(true);
+  // One reload at a time. Asking while one is running queues one more, because the running one may
+  // have read the plan before the change that prompted this call (a saved focus session, a new task).
+  function refresh() {
+    if (refreshInFlight.current) {
+      refreshQueued.current = true;
+      return refreshInFlight.current;
+    }
+    refreshInFlight.current = (async () => {
+      setRefreshing(true);
+      try {
+        do {
+          refreshQueued.current = false;
+          await loadPlan();
+        } while (refreshQueued.current && !signingIn.current);
+      } finally {
+        refreshInFlight.current = null;
+        setRefreshing(false);
+      }
+    })();
+    return refreshInFlight.current;
+  }
+
+  async function loadPlan() {
     try {
       const [taskRes, insightRes, agendaRes, eventRes] = await Promise.all([apiFetch(`${API}/tasks`), apiFetch(`${API}/insights`), apiFetch(`${API}/agenda?days=14`), apiFetch(`${API}/events`)]);
       if (taskRes.status === 403) { setLocked(true); setApiOnline(true); setError(''); return; }
@@ -256,8 +276,6 @@ function App() {
       setApiOnline(false);
       setError('StudyFlow could not reach its API. Start the backend, then retry.');
     } finally {
-      refreshInFlight.current = false;
-      setRefreshing(false);
       setLoading(false);
     }
   }
@@ -349,7 +367,8 @@ function App() {
 
   useEffect(() => {
     const syncWhenVisible = () => {
-      if (document.visibilityState === 'visible' && showPlanRef.current && !signingIn.current) refresh();
+      // A routine sync has nothing new to ask for while a reload is already running.
+      if (document.visibilityState === 'visible' && showPlanRef.current && !signingIn.current && !refreshInFlight.current) refresh();
     };
     const interval = window.setInterval(syncWhenVisible, 30_000);
     window.addEventListener('focus', syncWhenVisible);
@@ -860,7 +879,7 @@ function App() {
               : <span className="ring-fallback" style={{ '--p': timerProgress }} aria-hidden="true"/>}
             <div className="ring-center">
               <strong className="timer-digits">{displayTimeText}</strong>
-              <span className="timer-state">{timer.running ? 'In focus' : timer.complete ? 'Session complete' : timer.seconds ? 'Paused' : 'Ready'}</span>
+              <span className="timer-state">{timer.running ? 'In focus' : timer.complete ? 'Complete' : timer.seconds ? 'Paused' : 'Ready'}</span>
             </div>
           </div>
           {timerActive
