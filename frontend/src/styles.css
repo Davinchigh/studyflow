@@ -997,3 +997,19 @@ button.agenda-main:hover { background: var(--fill); }
 @media (max-width: 760px) { .banner-visitor { flex-direction: column; align-items: stretch; padding: 16px; } .banner-visitor .banner-actions .button { flex: 1; } }
 /* Short screens: the profile menu scrolls inside itself so every option, Sign out included, can be reached. */
 .profile-menu { max-height: calc(100dvh - 96px); overflow-y: auto; overscroll-behavior: contain; }
+
+/* Welcome screen: visitors sign up or sign in first; the sample week is one click away. */
+.main.is-gated > :not(.welcome-gate):not(h1):not(.footer) { display: none; }
+.app.is-gated .primary-nav, .app.is-gated .header-save, .app.is-gated .sync-chip { display: none; }
+.welcome-gate { display: grid; justify-items: start; gap: 18px; max-width: 560px; margin: 14vh auto 12vh; padding: 36px; color: var(--ink); background: var(--glass-sheen), var(--glass-thick); -webkit-backdrop-filter: blur(var(--glass-blur-thick)) saturate(180%); backdrop-filter: blur(var(--glass-blur-thick)) saturate(180%); border-radius: 28px; box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 0 0 1px var(--glass-edge), var(--glass-shadow-thick); animation: materialize .32s var(--ease); }
+.welcome-gate-mark svg { width: 34px; height: 34px; overflow: visible; }
+.welcome-gate h2 { margin: 0; font-size: clamp(28px, 4vw, 38px); line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; }
+.welcome-gate p { margin: 0; color: var(--ink-2); font-size: 16px; line-height: 1.6; text-wrap: pretty; }
+.welcome-gate-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.welcome-gate-sample { padding: 6px 0; color: var(--ink-2); background: none; border: 0; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.welcome-gate-sample:hover { color: var(--ink); }
+@media (max-width: 760px) {
+  .welcome-gate { margin: 6vh 0 8vh; padding: 26px 22px; border-radius: 24px; }
+  .welcome-gate-actions { width: 100%; flex-direction: column; }
+  .welcome-gate-actions .button { width: 100%; }
+}

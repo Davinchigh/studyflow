@@ -31,7 +31,7 @@ export function resetReturnUrl() {
   return `${window.location.origin}${window.location.pathname}?reset=1`;
 }
 
-export default function AccountDialog({ onClose, onSignedIn, initialMode = 'create', resetToken = '', notice = '' }) {
+export default function AccountDialog({ onClose, onSignedIn, initialMode = 'create', resetToken = '', notice = '', fresh = false }) {
   const [mode, setMode] = useState(initialMode);
   const [message, setMessage] = useState(notice);
   const [name, setName] = useState('');
@@ -164,9 +164,9 @@ export default function AccountDialog({ onClose, onSignedIn, initialMode = 'crea
   }
 
   const creating = mode === 'create';
-  const heading = { create: 'Save your plan', signin: 'Sign in', forgot: 'Reset your password', sent: 'Check your email', reset: 'Choose a new password', verify: 'Confirm your email' }[mode];
+  const heading = { create: fresh ? 'Create your account' : 'Save your plan', signin: 'Sign in', forgot: 'Reset your password', sent: 'Check your email', reset: 'Choose a new password', verify: 'Confirm your email' }[mode];
   const lede = {
-    create: 'Create an account to keep this plan and open it on any device. Everything you’ve added stays.',
+    create: fresh ? 'Free, and your plan opens on any device you sign in on.' : 'Create an account to keep this plan and open it on any device. Everything you’ve added stays.',
     signin: 'Sign in to open your saved plan on this device.',
     forgot: 'Enter the email you signed up with and we’ll send you a link to set a new password.',
     sent: `If ${email.trim() || 'that email'} has a StudyFlow account, a reset link is on its way. It works for 1 hour. Check your spam folder if it doesn’t arrive in a few minutes.`,

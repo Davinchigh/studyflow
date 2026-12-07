@@ -158,6 +158,8 @@ function PageHeading({ profileName }) {
   return <h1 className="sr-only">StudyFlow, {sectionName}. Signed in as {profileName}</h1>;
 }
 
+const SAMPLE_KEY = 'studyflow-sample';
+
 function App() {
   const [tasks, setTasks] = useState([]);
   const [insights, setInsights] = useState(EMPTY_INSIGHTS);
@@ -195,6 +197,8 @@ function App() {
   const [accountNote, setAccountNote] = useState('');
   // New account: 'welcome' asks to start blank or keep the plan, then 'tour' walks through the basics.
   const [onboarding, setOnboarding] = useState(null);
+  // Visitors start on a welcome screen. "Look around a sample week first" opens the sample plan instead.
+  const [sampleMode, setSampleMode] = useState(() => { try { return localStorage.getItem(SAMPLE_KEY) === '1'; } catch { return false; } });
   const [clearing, setClearing] = useState(false);
   const [locked, setLocked] = useState(false);
   const [agenda, setAgenda] = useState([]);
@@ -277,7 +281,9 @@ function App() {
     if (result.switched) { switchWorkspace(result.workspace); return; }
     setLocked(false);
     setAccount((current) => ({ ...current, saved: true }));
-    if (result.created) setOnboarding('welcome');
+    // A new account from the welcome screen starts on a fresh blank plan with the tour.
+    // Someone who was trying the sample week chooses: start blank or keep what they added.
+    if (result.created) { if (sampleMode) setOnboarding('welcome'); else await startBlank(); }
     else setAccountNote('Plan saved to your account. Sign in on any device to open it.');
     await refresh();
   }
@@ -298,6 +304,7 @@ function App() {
     if (!(await ask('Sign out? Your plan stays saved to your account. This browser will start a fresh plan.', { confirm: 'Sign out' }))) return;
     try { await authClient.signOut(); } catch { /* the fresh workspace below still locks this browser out */ }
     forgetToken();
+    try { localStorage.removeItem(SAMPLE_KEY); } catch { /* the welcome screen shows either way */ }
     switchWorkspace();
   }
 
@@ -717,6 +724,10 @@ function App() {
   const show3D = hasWebGL && !reducedTransparency;
   // Someone trying the sample plan without an account.
   const visitor = Boolean(authClient && account.checked && !account.user && !locked);
+  // Welcome screen for visitors who haven't chosen the sample. Also held while sign-in is still being
+  // checked, so returning students never see the sample flash past.
+  const gated = Boolean(authClient && !locked && !sampleMode && (!account.checked || !account.user));
+  const openSample = () => { try { localStorage.setItem(SAMPLE_KEY, '1'); } catch { /* still opens for this visit */ } setSampleMode(true); };
   useEffect(() => { document.documentElement.classList.toggle('can-refract', canRefract && !reducedTransparency); }, [reducedTransparency]);
   useEffect(() => {
     document.title = timer.running || (timer.seconds > 0 && !timer.complete) ? `${displayTimeText} · ${focusTask?.title || 'Focus'} · StudyFlow` : 'StudyFlow';
@@ -728,7 +739,7 @@ function App() {
   }, [reducedMotion]);
   const toggleProfile = () => { setProfileDraft(profileName); setProfileSaved(false); setOpenMenu(openMenu === 'profile' ? null : 'profile'); };
 
-  return <div className="app">
+  return <div className={`app ${gated ? 'is-gated' : ''}`}>
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <LiquidGlassFilter/>
     <div className="backdrop" aria-hidden="true">
@@ -772,8 +783,18 @@ function App() {
       </div>
     </header>
 
-    <main className={`main ${locked ? 'is-locked' : ''}`} id="main-content" tabIndex="-1">
+    <main className={`main ${locked ? 'is-locked' : ''} ${gated ? 'is-gated' : ''}`} id="main-content" tabIndex="-1">
       <PageHeading profileName={profileName}/>
+      {gated && account.checked && <section className="welcome-gate" aria-labelledby="gate-heading">
+        <span className="welcome-gate-mark" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="6" y="6" width="13" height="13" rx="3.5" className="brand-mark-back"/><rect x="1" y="1" width="13" height="13" rx="3.5" className="brand-mark-front"/></svg></span>
+        <h2 id="gate-heading">Your deadlines, classes and study time in one place</h2>
+        <p>StudyFlow always shows the one thing to work on next. Upload your timetable, tell the assistant what’s coming up, and study in short focus blocks.</p>
+        <div className="welcome-gate-actions">
+          <button className="button button-signal" type="button" onClick={() => setAccountOpen('create')}>Create a free account</button>
+          <button className="button button-quiet" type="button" onClick={() => setAccountOpen('signin')}>Sign in</button>
+        </div>
+        <button className="welcome-gate-sample" type="button" onClick={openSample}>Look around a sample week first</button>
+      </section>}
       {visitor && <div className="banner banner-visitor" role="region" aria-label="About this sample plan">
         <span><b>This is a sample week.</b> Change anything to see how StudyFlow works, then start your own plan for free.</span>
         <span className="banner-actions"><button className="button button-signal" type="button" onClick={() => setAccountOpen('create')}>Start my own plan</button><button className="button button-quiet" type="button" onClick={() => setAccountOpen('signin')}>Sign in</button></span>
@@ -931,7 +952,7 @@ function App() {
     </main>
 
     <ConfirmHost/>
-    {accountOpen && <AccountDialog initialMode={accountOpen} resetToken={resetReturn?.token || ''} notice={accountOpen === 'forgot' && resetReturn?.failed ? 'That reset link has expired or was already used. Ask for a new one below.' : ''} onClose={() => setAccountOpen(false)} onSignedIn={afterSignIn}/>}
+    {accountOpen && <AccountDialog fresh={gated} initialMode={accountOpen} resetToken={resetReturn?.token || ''} notice={accountOpen === 'forgot' && resetReturn?.failed ? 'That reset link has expired or was already used. Ask for a new one below.' : ''} onClose={() => setAccountOpen(false)} onSignedIn={afterSignIn}/>}
     {modal && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && closeModal()}><form className="modal" ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="dialog-heading" onSubmit={submitTask}>
       <div className="modal-head"><h2 id="dialog-heading">{editingTask ? 'Edit task' : 'New task'}</h2><button type="button" className="icon-button" aria-label="Close" onClick={closeModal}><X/></button></div>
       <label htmlFor="task-title">Task<input id="task-title" autoFocus required minLength="2" maxLength="120" placeholder="Review lecture notes" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })}/></label>
@@ -944,7 +965,7 @@ function App() {
       {dialogError && <div className="banner banner-error" role="alert" aria-live="assertive" aria-atomic="true">{dialogError}</div>}
       <div className="modal-actions">{editingTask && <button type="button" className="button button-quiet button-delete" onClick={() => { const id = editingTask.id; closeModal(); deleteTask(id); }}><Trash2/> Delete</button>}<button type="button" className="button button-quiet" onClick={closeModal}>Cancel</button><button className="button button-ink" disabled={saving}>{saving ? 'Saving…' : editingTask ? 'Save changes' : 'Add task'}</button></div>
     </form></div>}
-    {!locked && <Assistant api={API} onChanged={refresh}/>}
+    {!locked && !gated && <Assistant api={API} onChanged={refresh}/>}
     {onboarding === 'welcome' && <WelcomeChoice busy={clearing} onBlank={startBlank} onKeep={() => setOnboarding('tour')}/>}
     {onboarding === 'tour' && <Tour taskCount={tasks.length} paused={modal} onAddTask={openModal} onClose={() => setOnboarding(null)}/>}
     {reminders.toasts.length > 0 && <div className="toasts" role="region" aria-label="Reminders">{reminders.toasts.map((toast) => <div key={toast.key} className={`toast kind-${toast.kind}`} role="status">
