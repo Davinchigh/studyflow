@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Bell, BellOff, CalendarPlus, GraduationCap, MapPin, Trash2, Upload, X } from 'lucide-react';
 import { apiFetch } from './api.js';
 import { ask } from './Confirm.jsx';
+import { sessionOf } from './reminders.js';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const KIND_LABEL = { class: 'Class', test: 'Test', event: 'Event' };
@@ -104,7 +105,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
     .sort((a, b) => a.date.localeCompare(b.date) || (a.start_time || '').localeCompare(b.start_time || ''))
     .slice(0, 3)
     .map((event) => {
-      const sessions = tasks.filter((task) => task.title.startsWith(`Study for ${event.title} (`));
+      const sessions = tasks.filter((task) => sessionOf(task, event));
       return { ...event, sessions: sessions.length, sessionsDone: sessions.filter((task) => task.completed).length };
     }), [events, tasks, todayIso]);
 

@@ -16,6 +16,11 @@ function read(key, fallback) {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...fallback }; }
 }
 
+// A study session belongs to one test by id. A server from before the link sends no event_id: match the name then.
+export const sessionOf = (task, test) => (task.event_id === undefined
+  ? task.title.startsWith(`Study for ${test.title} (`)
+  : task.event_id === test.id);
+
 export function useReminders({ agenda, events, tasks, ready = true }) {
   const [settings, setSettings] = useState(() => read(SETTINGS_KEY, DEFAULTS));
   // Open reminders survive a reload until dismissed; a reminder is never lost unseen.
@@ -61,7 +66,7 @@ export function useReminders({ agenda, events, tasks, ready = true }) {
     if (prefs.tests) {
       const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
       for (const test of all.filter((event) => event.kind === 'test' && event.date)) {
-        const open = list.filter((task) => !task.completed && task.title.startsWith(`Study for ${test.title} (`)).length;
+        const open = list.filter((task) => !task.completed && sessionOf(task, test)).length;
         const plan = open ? ` You still have ${open} study session${open === 1 ? '' : 's'} planned.` : '';
         if (test.date === isoOf(tomorrow) && now.getHours() >= 18) {
           fire(`test-eve:${test.id}`, { kind: 'test', title: `${test.title} is tomorrow${test.start_time ? ` at ${test.start_time}` : ''}`, body: `A short review tonight, then a full night's sleep.${plan}` });

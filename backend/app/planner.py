@@ -44,33 +44,73 @@ def occurrences(events, start: date, days: int):
     return out
 
 
-def remove_test_sessions(db, title: str) -> int:
-    """Delete the unfinished study sessions that were planned for a test."""
-    like = title.replace("%", r"\%").replace("_", r"\_")
+def _twin_test(db, event):
+    """Another entry for the very same test: same name, subject and day."""
     return db.execute(
-        "DELETE FROM study_tasks WHERE completed=0 AND title LIKE ? ESCAPE '\\'", (f"Study for {like} (%",)
-    ).rowcount
+        "SELECT id FROM events WHERE kind='test' AND id<>? AND title=? AND subject=? AND date=? ORDER BY id",
+        (event["id"], event["title"], event["subject"], event["date"]),
+    ).fetchone()
+
+
+def remove_test_sessions(db, event, deleted=False) -> int:
+    """Drop the unfinished study sessions of one test. `event` is the test as it was when they were planned."""
+    twin = _twin_test(db, event) if deleted else None
+    if twin:
+        db.execute("UPDATE study_tasks SET event_id=? WHERE event_id=?", (twin["id"], event["id"]))
+        return 0
+    dropped = db.execute("DELETE FROM study_tasks WHERE completed=0 AND event_id=?", (event["id"],)).rowcount
+    if deleted:
+        # Finished sessions stay as history. 0 is never a test's id, so nothing can claim them later.
+        db.execute("UPDATE study_tasks SET event_id=0 WHERE event_id=?", (event["id"],))
+    return dropped
+
+
+def link_old_sessions(db):
+    """Link sessions saved before they carried their test's id.
+
+    Tests were then told apart by name only, so when several share one, the sessions were planned
+    for the oldest entry whose date they lead up to.
+    """
+    rows = [row for row in db.execute("SELECT id,title,subject,due_date FROM study_tasks WHERE event_id IS NULL").fetchall()
+            if row["title"].startswith("Study for ")]
+    if not rows:
+        return
+    tests = db.execute("SELECT id,title,subject,date FROM events WHERE kind='test' ORDER BY id").fetchall()
+    for row in rows:
+        named = [test for test in tests if row["title"].startswith(f"Study for {test['title']} (")
+                 and row["subject"] == (test["subject"] or "General")]
+        if len(named) > 1:
+            due = date.fromisoformat(row["due_date"])
+            named = [test for test in named if test["date"] and 1 <= (date.fromisoformat(test["date"]) - due).days <= 3]
+        if named:
+            db.execute("UPDATE study_tasks SET event_id=? WHERE id=?", (named[0]["id"], row["id"]))
 
 
 def plan_for_test(db, event, today: date, now_iso: str):
-    """Create short study sessions on the days before a test. Returns the titles created."""
-    if event["kind"] != "test" or not event["date"]:
+    """Create short study sessions on the days before a test. Returns the days planned."""
+    if event["kind"] != "test" or not event["date"] or _twin_test(db, event):
         return []
+    linked = db.execute("SELECT title, completed FROM study_tasks WHERE event_id=?", (event["id"],)).fetchall()
+    if any(not row["completed"] for row in linked):
+        return []
+    finished = [row["title"] for row in linked]
     test_day = date.fromisoformat(event["date"])
     days = [test_day - timedelta(days=gap) for gap in (3, 2, 1)]
     days = [day for day in days if day >= today]
     if not days and test_day > today:
         days = [today]
+    # Two tests with one name get the date in their session names, so they can be told apart.
+    shared = db.execute("SELECT 1 FROM events WHERE kind='test' AND id<>? AND title=?", (event["id"], event["title"])).fetchone()
+    name = f"{event['title']} on {fmt_day(test_day)}" if shared else event["title"]
     created = []
     subject = event["subject"] or "General"
     for index, day in enumerate(days, start=1):
-        title = f"Study for {event['title']} ({index} of {len(days)})"
-        exists = db.execute("SELECT 1 FROM study_tasks WHERE title=? AND subject=?", (title, subject)).fetchone()
-        if exists:
+        part = f"({index} of {len(days)})"
+        if any(title.endswith(part) for title in finished):
             continue
         db.execute(
-            "INSERT INTO study_tasks(title,subject,due_date,estimated_minutes,created_at) VALUES(?,?,?,?,?)",
-            (title, subject, day.isoformat(), 45, now_iso),
+            "INSERT INTO study_tasks(title,subject,due_date,estimated_minutes,created_at,event_id) VALUES(?,?,?,?,?,?)",
+            (f"Study for {name} {part}", subject, day.isoformat(), 45, now_iso, event["id"]),
         )
         created.append(f"{fmt_day(day)}")
     return created
@@ -471,7 +511,7 @@ def handle_message(db, message: str, today: date, now_iso: str):
             db.execute("UPDATE events SET date=?, start_time=COALESCE(?, start_time), end_time=CASE WHEN ? IS NULL THEN end_time ELSE ? END WHERE id=?",
                        (info["date"].isoformat(), info["start"], info["start"], info["end"], target["id"]))
             if target["kind"] == "test":
-                remove_test_sessions(db, target["title"])
+                remove_test_sessions(db, target)
                 plan_for_test(db, dict(db.execute("SELECT * FROM events WHERE id=?", (target["id"],)).fetchone()), today, now_iso)
         return reply(f"Moved “{target['title']}” to {fmt_day(info['date'])}{_span(info['start'], info['end']) if 'due_date' not in target else ''}.", True)
 
@@ -490,12 +530,15 @@ def handle_message(db, message: str, today: date, now_iso: str):
             return reply(problem)
         if "due_date" in target:
             db.execute("DELETE FROM study_tasks WHERE id=?", (target["id"],))
+        elif target["kind"] == "test":
+            # One test only: another with the same name is a different test.
+            db.execute("DELETE FROM events WHERE id=?", (target["id"],))
+            dropped = remove_test_sessions(db, target, deleted=True)
+            when = f" on {fmt_day(date.fromisoformat(target['date']))}" if target["date"] else ""
+            extra = f" and its {dropped} unfinished study session{'s' if dropped != 1 else ''}" if dropped else ""
+            return reply(f"Removed “{target['title']}”{when}{extra}.", True)
         else:
             db.execute("DELETE FROM events WHERE title=? AND kind=?", (target["title"], target["kind"]))
-            if target["kind"] == "test":
-                dropped = remove_test_sessions(db, target["title"])
-                if dropped:
-                    return reply(f"Removed “{target['title']}” and its {dropped} unfinished study session{'s' if dropped != 1 else ''}.", True)
         return reply(f"Removed “{target['title']}”.", True)
 
     return reply("I didn't understand that.\n" + HELP)

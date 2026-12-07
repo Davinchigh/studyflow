@@ -116,6 +116,18 @@ class PostgresSetupTests(unittest.TestCase):
 
         return mock.patch.object(pg, "_open", lambda url, **options: Pooled(idle.get(timeout=30)))
 
+    def test_a_plan_saved_before_sessions_were_linked_gains_the_link(self):
+        schema = self.new_schema()
+        main.initialize(schema)
+        self.admin.execute(f'ALTER TABLE "{schema}".study_tasks DROP COLUMN event_id')
+        before = self.rows(schema)
+        for _ in range(2):  # a second start changes nothing
+            main.initialize(schema)
+        self.assertEqual(self.rows(schema), before)
+        linked = self.admin.execute(f'SELECT count(*) FROM "{schema}".study_tasks t JOIN "{schema}".events e '
+                                    "ON e.id = t.event_id AND e.kind = 'test'").fetchone()[0]
+        self.assertEqual(linked, 3)
+
     def test_simultaneous_first_requests_create_and_seed_one_workspace(self):
         self.first_requests(pooled=False)
 

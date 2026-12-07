@@ -113,7 +113,8 @@ def _create_workspace(path, seed=True):
             due_date TEXT NOT NULL,
             estimated_minutes INTEGER NOT NULL,
             completed INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            event_id INTEGER
         )""")
         db.execute("""CREATE TABLE IF NOT EXISTS focus_sessions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -142,6 +143,13 @@ def _create_workspace(path, seed=True):
             snapshot TEXT NOT NULL,
             created_at TEXT NOT NULL
         )""")
+        # Plans saved before study sessions carried their test's id. Never probe with try/except:
+        # on Postgres a failed statement aborts the whole transaction.
+        if DATABASE_URL:
+            db.execute("ALTER TABLE study_tasks ADD COLUMN IF NOT EXISTS event_id INTEGER")
+        elif "event_id" not in [row[1] for row in db.execute("PRAGMA table_info(study_tasks)")]:
+            db.execute("ALTER TABLE study_tasks ADD COLUMN event_id INTEGER")
+        planner.link_old_sessions(db)
         # Only a brand-new plan gets the sample week. An existing plan someone emptied stays empty.
         if seed and db.execute("SELECT COUNT(*) FROM study_tasks").fetchone()[0] == 0:
             seed_demo(db)
@@ -725,7 +733,7 @@ def update_event(event_id: int, event: EventCreate):
         planned = []
         # A test that moved or was renamed gets its unfinished sessions re-planned around the new date.
         if before["kind"] == "test" and (before["date"] != updated["date"] or before["title"] != updated["title"] or updated["kind"] != "test"):
-            planner.remove_test_sessions(db, before["title"])
+            planner.remove_test_sessions(db, before)
         if updated["kind"] == "test" and event.plan_study:
             planned = planner.plan_for_test(db, updated, today, now_iso)
     return {**updated, "planned_sessions": planned}
@@ -739,7 +747,7 @@ def delete_event(event_id: int):
             raise HTTPException(status_code=404, detail="Event not found")
         db.execute("DELETE FROM events WHERE id=?", (event_id,))
         if event["kind"] == "test":
-            planner.remove_test_sessions(db, event["title"])
+            planner.remove_test_sessions(db, event, deleted=True)
 
 
 @app.post("/api/events/import")
@@ -789,6 +797,7 @@ def _restore(db, snapshot):
             db.execute(f"INSERT INTO {table}({columns}) VALUES({','.join('?' * len(row))})", tuple(row.values()))
         if hasattr(db, "reset_ids"):
             db.reset_ids(table)
+    planner.link_old_sessions(db)  # an undo saved before the link existed restores rows without it
 
 
 def _take_ai_allowance(request: Request, kind: str) -> bool:
