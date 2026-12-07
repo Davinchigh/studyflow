@@ -441,8 +441,9 @@ async def _scoped_request(request: Request, call_next):
         if owner and owner != user:
             return JSONResponse({"detail": "This plan is saved to an account. Sign in to open it.", "code": "owned"}, status_code=403)
     db_path = None
-    # GET /api/account only reads who owns a plan, so it never starts one.
-    if path != "/api/account":
+    # The account routes only read and write who owns a plan, so they never start one. A new account's
+    # plan is made by its first real request; signing in to an existing one makes nothing.
+    if path not in ("/api/account", "/api/account/claim"):
         # A signed-in person has their own daily allowance, so a busy shared network
         # (a school, a campus) never stops them opening or saving their plan.
         try:

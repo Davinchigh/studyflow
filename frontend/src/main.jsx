@@ -176,6 +176,9 @@ function App() {
   const [profileSaved, setProfileSaved] = useState(false);
   const profileMenuRef = useRef(null);
   const refreshInFlight = useRef(false);
+  // True while a sign-in is saving the plan, so nothing reads the plan halfway through.
+  const signingIn = useRef(false);
+  const showPlanRef = useRef(false);
   const [timer, setTimer] = useState({ running: false, seconds: 0, total: 0, complete: false });
   const timerEnd = useRef(null);
   const activeTaskRef = useRef(null);
@@ -259,7 +262,11 @@ function App() {
     }
   }
 
-  useEffect(() => { refresh(); }, []);
+  // Asking for plan data starts a plan on the server, and each network can only start a few a day.
+  // So the welcome screen asks for nothing: only the sample week, a signed-in person or a build without sign-in.
+  const showPlan = !authClient || sampleMode || Boolean(account.user);
+  showPlanRef.current = showPlan;
+  useEffect(() => { if (showPlan && !signingIn.current) refresh(); }, [showPlan]);
 
   async function loadAccount() {
     const user = await currentUser();
@@ -291,14 +298,20 @@ function App() {
   }
 
   async function afterSignIn() {
-    const { user } = await loadAccount();
-    if (!user) throw new Error('Signed in, but no session came back. Please try again.');
-    setAccountOpen(false);
+    signingIn.current = true;
+    let signedIn = false;
+    let saveFailed = false;
     try {
-      await claimPlan();
-    } catch {
-      setError('You’re signed in, but your plan could not be saved. Open Profile and choose “Save this plan to your account”.');
+      const { user } = await loadAccount();
+      if (!user) throw new Error('Signed in, but no session came back. Please try again.');
+      signedIn = true;
+      setAccountOpen(false);
+      try { await claimPlan(); } catch { saveFailed = true; }
+    } finally {
+      signingIn.current = false;
     }
+    if (signedIn) await refresh();
+    if (saveFailed) setError('You’re signed in, but your plan could not be saved. Open Profile and choose “Save this plan to your account”.');
   }
 
   async function signOutAccount() {
@@ -312,12 +325,19 @@ function App() {
 
   useEffect(() => {
     if (!authClient) return;
-    loadAccount().then(({ user, saved }) => {
-      // Back from Google sign-in: finish saving the plan.
-      if (user && !saved && localStorage.getItem(CLAIM_PENDING)) {
+    // Back from Google sign-in: finish saving the plan before reading it.
+    const returning = Boolean(localStorage.getItem(CLAIM_PENDING));
+    signingIn.current = returning;
+    loadAccount().then(async ({ user, saved }) => {
+      if (!returning) return;
+      let saveFailed = false;
+      if (user && !saved) {
         localStorage.removeItem(CLAIM_PENDING);
-        claimPlan().catch(() => setError('Signed in, but the plan could not be saved. Please try again from Profile.'));
+        try { await claimPlan(); } catch { saveFailed = true; }
       }
+      signingIn.current = false;
+      if (user) await refresh();
+      if (saveFailed) setError('Signed in, but the plan could not be saved. Please try again from Profile.');
     });
   }, []);
 
@@ -328,7 +348,7 @@ function App() {
 
   useEffect(() => {
     const syncWhenVisible = () => {
-      if (document.visibilityState === 'visible') refresh();
+      if (document.visibilityState === 'visible' && showPlanRef.current && !signingIn.current) refresh();
     };
     const interval = window.setInterval(syncWhenVisible, 30_000);
     window.addEventListener('focus', syncWhenVisible);
