@@ -10,7 +10,7 @@ from unittest import mock
 
 from test_routes_and_planner import call  # noqa: E402  (sets up the temporary database first)
 
-from app import ai, main  # noqa: E402
+from app import ai, config, middleware, workspaces  # noqa: E402
 
 TODAY = date.today()
 KEY = {"GEMINI_API_KEY": "test-key"}
@@ -21,12 +21,12 @@ def gemini_answer(payload):
     return {"candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}]}
 
 
-@unittest.skipIf(main.DATABASE_URL, "route tests use the local SQLite mode")
+@unittest.skipIf(config.DATABASE_URL, "route tests use the local SQLite mode")
 class AssistantWithAiTests(unittest.TestCase):
     def setUp(self):
         self.workspace = uuid.uuid4().hex
-        main._hits.clear()
-        with main._accounts() as db:
+        middleware._hits.clear()
+        with workspaces._accounts() as db:
             db.execute("DELETE FROM ai_usage")
         call("POST", "/api/plan/clear", self.workspace)
 
@@ -85,7 +85,7 @@ class AssistantWithAiTests(unittest.TestCase):
 
     def test_the_daily_allowance_stops_ai_use(self):
         answer = {"commands": [], "reply": "Hello!"}
-        with mock.patch.dict(os.environ, KEY), mock.patch.object(main, "AI_MESSAGES_PER_DAY", 2), \
+        with mock.patch.dict(os.environ, KEY), mock.patch.object(config, "AI_MESSAGES_PER_DAY", 2), \
                 mock.patch.object(ai, "_post", return_value=gemini_answer(answer)) as post:
             self.say("hi there")
             self.say("hi again")
@@ -94,12 +94,12 @@ class AssistantWithAiTests(unittest.TestCase):
         self.assertIn("free AI messages", result["reply"])
 
 
-@unittest.skipIf(main.DATABASE_URL, "route tests use the local SQLite mode")
+@unittest.skipIf(config.DATABASE_URL, "route tests use the local SQLite mode")
 class TimetablePhotoTests(unittest.TestCase):
     def setUp(self):
         self.workspace = uuid.uuid4().hex
-        main._hits.clear()
-        with main._accounts() as db:
+        middleware._hits.clear()
+        with workspaces._accounts() as db:
             db.execute("DELETE FROM ai_usage")
         call("POST", "/api/plan/clear", self.workspace)
         self.photo = {"image": "A" * 200, "mime": "image/jpeg"}
@@ -147,7 +147,7 @@ class TimetablePhotoTests(unittest.TestCase):
 
     def test_photos_have_their_own_daily_limit(self):
         answer = {"items": [], "note": "This is not a timetable."}
-        with mock.patch.dict(os.environ, KEY), mock.patch.object(main, "AI_PHOTOS_PER_DAY", 1), \
+        with mock.patch.dict(os.environ, KEY), mock.patch.object(config, "AI_PHOTOS_PER_DAY", 1), \
                 mock.patch.object(ai, "_post", return_value=gemini_answer(answer)):
             first = call("POST", "/api/timetable/photo", self.workspace, self.photo)
             second = call("POST", "/api/timetable/photo", self.workspace, self.photo)

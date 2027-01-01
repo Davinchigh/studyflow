@@ -17,7 +17,8 @@ os.environ.setdefault("STUDY_DATA_DIR", str(Path(_tmp.name) / "data"))
 os.environ.setdefault("STUDYFLOW_TEST_DATABASE_URL", os.environ.get("DATABASE_URL", ""))
 os.environ["DATABASE_URL"] = ""
 
-from app import auth, main, planner  # noqa: E402
+from app import auth, config, middleware, planner, workspaces  # noqa: E402
+from app.main import app  # noqa: E402
 
 TODAY = date.today()
 
@@ -41,17 +42,17 @@ def call(method, path, workspace, body=None, token=None, limit=10**6):
         sent.append(message)
 
     # Every test starts fresh workspaces from this one address, so the daily allowance is lifted by default.
-    with mock.patch.object(main, "NEW_WORKSPACES_PER_IP_PER_DAY", limit):
-        asyncio.run(main.app(scope, receive, send))
+    with mock.patch.object(config, "NEW_WORKSPACES_PER_IP_PER_DAY", limit):
+        asyncio.run(app(scope, receive, send))
     text = b"".join(m.get("body", b"") for m in sent[1:])
     return sent[0]["status"], (json.loads(text) if text else None)
 
 
-@unittest.skipIf(main.DATABASE_URL, "route tests use the local SQLite mode")
+@unittest.skipIf(config.DATABASE_URL, "route tests use the local SQLite mode")
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.workspace = uuid.uuid4().hex
-        main._hits.clear()
+        middleware._hits.clear()
 
     def api(self, method, path, body=None):
         return call(method, path, self.workspace, body)
@@ -70,7 +71,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.api("GET", "/api/tasks")[1], [])
         self.assertEqual(self.api("GET", "/api/events")[1], [])
         # A new server instance opening this plan must not put the sample week back.
-        main._ready.clear()
+        workspaces._ready.clear()
         self.assertEqual(self.api("GET", "/api/tasks")[1], [])
         self.assertEqual(self.api("POST", "/api/demo/reset")[0], 200)
         self.assertGreater(len(self.api("GET", "/api/tasks")[1]), 0)
@@ -98,13 +99,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(due, [(day - timedelta(days=gap)).isoformat() for gap in (3, 2, 1)])
 
 
-@unittest.skipIf(main.DATABASE_URL, "route tests use the local SQLite mode")
+@unittest.skipIf(config.DATABASE_URL, "route tests use the local SQLite mode")
 class SavedPlanAccessTests(unittest.TestCase):
     """Token verification itself (signatures) is not covered: user_from_header is replaced."""
 
     def setUp(self):
         self.workspace = uuid.uuid4().hex
-        main._hits.clear()
+        middleware._hits.clear()
 
         def user_from_header(header):
             if header == "Bearer expired":
@@ -133,7 +134,7 @@ class SavedPlanAccessTests(unittest.TestCase):
         self.assertEqual(self.api("GET", "/api/tasks", limit=0)[0], 429)
         # Asking about the account only reads, so it must work and must not start a plan.
         self.assertEqual(self.api("GET", "/api/account", limit=0)[0], 200)
-        self.assertFalse(main._workspace_exists(self.workspace))
+        self.assertFalse(workspaces._workspace_exists(self.workspace))
         call("GET", "/api/tasks", uuid.uuid4().hex)
         # This network's allowance of one is used up, but a signed-in person has their own.
         self.assertEqual(self.api("GET", "/api/tasks", limit=1)[0], 429)

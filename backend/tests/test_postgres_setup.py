@@ -29,7 +29,7 @@ os.environ["DATABASE_URL"] = ""
 
 import psycopg  # noqa: E402
 
-from app import main  # noqa: E402
+from app import config, db, workspaces  # noqa: E402
 
 THREADS = 8
 TABLES = ("study_tasks", "focus_sessions", "events")
@@ -60,7 +60,7 @@ class PostgresSetupTests(unittest.TestCase):
             self.fail("STUDYFLOW_REQUIRE_POSTGRES=1 but DATABASE_URL is not set")
         self.admin = psycopg.connect(PG_URL, autocommit=True, connect_timeout=10)
         self.addCleanup(self.admin.close)
-        patch = mock.patch.object(main, "DATABASE_URL", PG_URL)
+        patch = mock.patch.object(config, "DATABASE_URL", PG_URL)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -118,11 +118,11 @@ class PostgresSetupTests(unittest.TestCase):
 
     def test_a_plan_saved_before_sessions_were_linked_gains_the_link(self):
         schema = self.new_schema()
-        main.initialize(schema)
+        db.initialize(schema)
         self.admin.execute(f'ALTER TABLE "{schema}".study_tasks DROP COLUMN event_id')
         before = self.rows(schema)
         for _ in range(2):  # a second start changes nothing
-            main.initialize(schema)
+            db.initialize(schema)
         self.assertEqual(self.rows(schema), before)
         linked = self.admin.execute(f'SELECT count(*) FROM "{schema}".study_tasks t JOIN "{schema}".events e '
                                     "ON e.id = t.event_id AND e.kind = 'test'").fetchone()[0]
@@ -136,14 +136,14 @@ class PostgresSetupTests(unittest.TestCase):
 
     def first_requests(self, pooled):
         reference = self.new_schema()
-        main.initialize(reference)
+        db.initialize(reference)
         expected = self.rows(reference)
         pool = self.warm_pool() if pooled else contextlib.nullcontext()
 
         schema = self.new_schema()
         holder = self.hold_lock(schema)
         errors, attempts = [], []
-        create = main._create_workspace
+        create = db._create_workspace
 
         def counted(path, seed=True):
             attempts.append(path)
@@ -151,11 +151,11 @@ class PostgresSetupTests(unittest.TestCase):
 
         def first_request():
             try:
-                main.initialize(schema)
+                db.initialize(schema)
             except Exception as error:  # noqa: BLE001 - every failure is a test failure
                 errors.append(error)
 
-        with pool, mock.patch.object(main, "_create_workspace", counted):
+        with pool, mock.patch.object(db, "_create_workspace", counted):
             threads = [threading.Thread(target=first_request, daemon=True) for _ in range(THREADS)]
             for thread in threads:
                 thread.start()
@@ -180,18 +180,18 @@ class PostgresSetupTests(unittest.TestCase):
         for workspace in (first, second, third):
             self.addCleanup(self.admin.execute, f'DROP SCHEMA IF EXISTS "ws_{workspace}" CASCADE')
         network = f"net-{first}"
-        with mock.patch.object(main, "ACCOUNTS_DB", "public"), mock.patch.object(main, "_accounts_ready", False),                 mock.patch.object(main, "NEW_WORKSPACES_PER_IP_PER_DAY", 2):
-            self.assertEqual(main._workspace_db(first, network), f"ws_{first}")
-            main._workspace_db(second, network)
-            with self.assertRaises(main.TooManyNewWorkspaces):
-                main._workspace_db(third, network)
-            old = main._iso(main.datetime.now(main.timezone.utc) - main.timedelta(days=60))
-            with main._accounts() as db:
+        with mock.patch.object(workspaces, "_accounts_ready", False), mock.patch.object(config, "NEW_WORKSPACES_PER_IP_PER_DAY", 2):
+            self.assertEqual(workspaces._workspace_db(first, network), f"ws_{first}")
+            workspaces._workspace_db(second, network)
+            with self.assertRaises(workspaces.TooManyNewWorkspaces):
+                workspaces._workspace_db(third, network)
+            old = workspaces._iso(__import__('datetime').datetime.now(__import__('datetime').timezone.utc) - __import__('datetime').timedelta(days=60))
+            with workspaces._accounts() as db:
                 db.execute("UPDATE workspace_log SET last_seen=?, created_at=? WHERE workspace=?", (old, old, first))
-            with mock.patch.object(main, "MAX_WORKSPACES", main._workspace_count()):
-                self.assertEqual(main._workspace_db(third, f"other-{first}"), f"ws_{third}")
-            self.assertFalse(main._workspace_exists(first))
-            self.assertTrue(main._workspace_exists(second))
+            with mock.patch.object(config, "MAX_WORKSPACES", workspaces._workspace_count()):
+                self.assertEqual(workspaces._workspace_db(third, f"other-{first}"), f"ws_{third}")
+            self.assertFalse(workspaces._workspace_exists(first))
+            self.assertTrue(workspaces._workspace_exists(second))
 
     def probe(self, set_search_path_first, warm=True):
         """The original statement order, in raw psycopg: does a lock wait leave a stale lookup?"""
