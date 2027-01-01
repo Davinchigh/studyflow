@@ -1,3 +1,4 @@
+// Animated sky behind the board. Lazy-loaded; the CSS fallback is enough without WebGL.
 import React, { useEffect, useRef, useState } from 'react';
 import { ShaderGradient, ShaderGradientCanvas } from '@shadergradient/react';
 
@@ -20,6 +21,7 @@ const SKIES = {
 };
 
 // While a focus block runs, the warm corner cools and the motion slows: the room goes quiet.
+/** Animated sky. Steps aside if the browser drops the WebGL context. */
 export default function Backdrop({ theme, still, focus }) {
   const sky = (SKIES[theme] || SKIES.light)[focus ? 'focus' : 'idle'];
   const holder = useRef(null);

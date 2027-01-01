@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-
+// In-tab reminders for classes, tests, breaks, bedtime, and the morning summary.
 // Reminders run in the open tab: there is no push server, so nothing fires once StudyFlow is closed.
+import { useCallback, useEffect, useRef, useState } from 'react';
 const SETTINGS_KEY = 'studyflow-reminders';
 const FIRED_KEY = 'studyflow-reminders-fired';
 const REST_KEY = 'studyflow-rest';
@@ -8,10 +8,14 @@ const OPEN_KEY = 'studyflow-reminders-open';
 const DEFAULTS = { classes: true, lead: 10, tests: true, rest: true, sleep: true, bedtime: '23:00', morning: true, morningAt: '07:30' };
 const LONG_REST_AFTER = 90; // minutes of focus without a long break
 
+/** Pad a number to two digits for date keys. */
 const pad = (value) => String(value).padStart(2, '0');
+/** Local YYYY-MM-DD for a Date. */
 const isoOf = (day) => `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+/** Minutes since midnight for an HH:MM string. */
 const minutesOf = (time) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
 
+/** Read a JSON object from localStorage, falling back when storage is empty or blocked. */
 function read(key, fallback) {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...fallback }; }
 }
@@ -21,6 +25,7 @@ export const sessionOf = (task, test) => (task.event_id === undefined
   ? task.title.startsWith(`Study for ${test.title} (`)
   : task.event_id === test.id);
 
+/** Watch the plan and raise reminders while StudyFlow is open. */
 export function useReminders({ agenda, events, tasks, ready = true }) {
   const [settings, setSettings] = useState(() => read(SETTINGS_KEY, DEFAULTS));
   // Open reminders survive a reload until dismissed; a reminder is never lost unseen.
@@ -32,6 +37,7 @@ export function useReminders({ agenda, events, tasks, ready = true }) {
   const data = useRef({ agenda, events, tasks, settings, ready });
   data.current = { agenda, events, tasks, settings, ready };
 
+  /** Show a reminder once, and a desktop notification if the tab is in the background. */
   const fire = useCallback((key, toast) => {
     const fired = read(FIRED_KEY, {});
     if (fired[key]) return;
@@ -45,6 +51,7 @@ export function useReminders({ agenda, events, tasks, ready = true }) {
     }
   }, []);
 
+  /** Look at the current plan and fire any reminder that is due now. */
   const check = useCallback(() => {
     const { agenda: items, events: all, tasks: list, settings: prefs, ready: loaded } = data.current;
     // Wait for the plan to load, or the once-a-day summary fires on empty data.
@@ -109,6 +116,7 @@ export function useReminders({ agenda, events, tasks, ready = true }) {
   useEffect(() => { check(); }, [agenda, events, ready, check]);
 
   // Called when a focus block completes: suggest a short break, and a long one after 90 minutes.
+  /** After a finished block, suggest a short break, or a long one after 90 minutes. */
   const noteFocusComplete = useCallback((minutes) => {
     if (!data.current.settings.rest) return;
     const today = isoOf(new Date());
@@ -123,6 +131,7 @@ export function useReminders({ agenda, events, tasks, ready = true }) {
     }
   }, [fire]);
 
+  /** Save a change to reminder settings on this device. */
   const update = useCallback((patch) => {
     setSettings((current) => {
       const next = { ...current, ...patch };
@@ -131,11 +140,13 @@ export function useReminders({ agenda, events, tasks, ready = true }) {
     });
   }, []);
 
+  /** Ask the browser for permission to show desktop notifications. */
   const requestPermission = useCallback(async () => {
     if (typeof Notification === 'undefined') return;
     setPermission(await Notification.requestPermission());
   }, []);
 
+  /** Hide one reminder toast. */
   const dismiss = useCallback((key) => setToasts((current) => current.filter((item) => item.key !== key)), []);
 
   return { settings, update, toasts, dismiss, permission, requestPermission, noteFocusComplete };

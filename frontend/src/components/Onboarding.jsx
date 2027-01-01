@@ -1,3 +1,4 @@
+// First-run choice after a new account, and the short tour of the main screens.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 
@@ -32,6 +33,7 @@ const STEPS = [
   { title: 'You’re all set', body: 'Your plan saves to your account as you go, so it opens on any device you sign in on. You can take this tour again from your profile menu.' },
 ];
 
+/** Track the highlighted element's box so the tour card can sit next to it. */
 function useTargetRect(selector, step) {
   const [rect, setRect] = useState(null);
   useLayoutEffect(() => {
@@ -76,6 +78,7 @@ export function Tour({ taskCount, paused, onAddTask, onClose }) {
     return () => document.removeEventListener('keydown', onKey);
   });
 
+  /** End the tour and remember that it has been seen. */
   function finish() {
     try { localStorage.setItem(TOUR_DONE, '1'); } catch { /* the tour may show again next time */ }
     onClose();

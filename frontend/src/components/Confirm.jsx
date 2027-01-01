@@ -1,3 +1,4 @@
+// In-app yes/no dialog. Native confirm pop-ups are blocked in some in-app browsers.
 import React, { useEffect, useRef, useState } from 'react';
 
 // An in-app replacement for window.confirm(). Native confirm pop-ups are blocked or auto-cancelled in some
@@ -10,6 +11,7 @@ export function ask(message, { confirm = 'Continue', danger = false } = {}) {
   return new Promise((resolve) => show({ message, confirm, danger, resolve }));
 }
 
+/** The dialog that ask() opens. Mount once near the root. */
 export function ConfirmHost() {
   const [request, setRequest] = useState(null);
   const confirmRef = useRef(null);
@@ -28,6 +30,7 @@ export function ConfirmHost() {
     return () => { window.removeEventListener('keydown', onKey); previous?.focus?.(); };
   }, [request]);
 
+  /** Close the dialog and resolve the waiting ask() call. */
   function answer(value) {
     request?.resolve(value);
     setRequest(null);
