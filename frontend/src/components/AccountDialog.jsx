@@ -1,10 +1,12 @@
+// Sign-in, sign-up, email codes, and password reset. StudyFlow still works without an account.
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { authClient, forgetToken } from './auth.js';
+import { authClient, forgetToken } from '../api/auth.js';
 
 // Set before leaving for Google, so the plan is saved to the account when the browser comes back.
 export const CLAIM_PENDING = 'studyflow-claim-pending';
 
+/** Google's mark, used on the Continue with Google button. */
 function GoogleMark() {
   return <svg viewBox="0 0 24 24" aria-hidden="true" className="google-mark">
     <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/>
@@ -14,6 +16,7 @@ function GoogleMark() {
   </svg>;
 }
 
+/** Turn a Neon Auth error into a short sentence the student can act on. */
 function friendly(error) {
   const message = (error?.message || '').toLowerCase();
   if (message.includes('invalid email or password') || message.includes('invalid password')) return 'That email and password don’t match. Try again, or create an account.';
@@ -31,6 +34,7 @@ export function resetReturnUrl() {
   return `${window.location.origin}${window.location.pathname}?reset=1`;
 }
 
+/** Sign-in dialog covering create, sign-in, email codes, and password reset. */
 export default function AccountDialog({ onClose, onSignedIn, initialMode = 'create', resetToken = '', notice = '', fresh = false }) {
   const [mode, setMode] = useState(initialMode);
   const [message, setMessage] = useState(notice);
@@ -49,6 +53,7 @@ export default function AccountDialog({ onClose, onSignedIn, initialMode = 'crea
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  /** Switch the dialog to another step and clear the last error. */
   function go(next) {
     setMode(next);
     setError('');
@@ -58,16 +63,19 @@ export default function AccountDialog({ onClose, onSignedIn, initialMode = 'crea
   }
 
   // Email sign-up needs the 6-digit code Neon emails out before the account can sign in.
+  /** Ask Neon to email a 6-digit verification code. */
   async function sendCode() {
     const result = await authClient.emailOtp.sendVerificationOtp({ email: email.trim(), type: 'email-verification' });
     if (result?.error) throw result.error;
   }
 
+  /** True when sign-in failed because the email is not confirmed yet. */
   function notVerified(failure) {
     const text = `${failure?.code || ''} ${failure?.message || ''}`.toLowerCase();
     return text.includes('email_not_verified') || text.includes('not verified');
   }
 
+  /** Send another verification code. */
   async function resend() {
     setBusy(true);
     setError('');
@@ -80,6 +88,7 @@ export default function AccountDialog({ onClose, onSignedIn, initialMode = 'crea
     setBusy(false);
   }
 
+  /** Handle the current step: create, sign in, verify, or reset. */
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
@@ -149,6 +158,7 @@ export default function AccountDialog({ onClose, onSignedIn, initialMode = 'crea
     }
   }
 
+  /** Leave for Google sign-in, remembering to save the plan on return. */
   async function google() {
     setBusy(true);
     setError('');

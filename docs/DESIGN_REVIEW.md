@@ -14,25 +14,25 @@ Reviewed the running dashboard at a narrow 446 px viewport, the React UI and CSS
 
 ## Highest-priority findings
 
-### P1 — The product problem and audience are still assumptions
+### P1: The product problem and audience are still assumptions
 
 The current project story says it helps students manage coursework, but the interface does not identify a particular student's situation or a specific unmet need. The feature set resembles a general task dashboard. This is a positioning and product-design risk, not a coding defect; no user research has established that the problem or solution is distinctive.
 
 **Next step:** choose a plausible target user and interview or observe a few people who match that description. Find what they do now, where planning breaks down, and what outcome matters. Use that evidence to narrow the product promise before adding features.
 
-### P1 — “Progress insights” mostly describe current totals
+### P1: “Progress insights” mostly describe current totals
 
 Completion percentage, subject totals, an estimated open-task duration, and a seven-day deadline sum are useful status indicators. The workload message is a fixed rule based on due-soon and overdue counts, though, and the interface does not yet create a focused study session or help rebalance a plan. As a result, “insight” and the copy about splitting work into a session suggest more guidance than the product provides.
 
 **Next step:** decide what decision the user should make from an insight. Either keep this as a transparent workload summary, or support one evidence-based action (for example, divide an assignment into scheduled sessions) and measure whether it helps.
 
-### P1 — Deleting a task has no recovery path
+### P1: Deleting a task has no recovery path
 
 The delete icon immediately calls the permanent SQLite delete endpoint. There is no undo, confirmation, or archive. This makes accidental deletion easy and conflicts with user-control and error-recovery principles.
 
 **Next step:** prefer undo or soft-delete/archive for a planner. If deletion remains permanent, use clear confirmation for the consequence and make the action less easy to trigger accidentally.
 
-### P1 before public deployment — All users share one unauthenticated dataset
+### P1 before public deployment: All users share one unauthenticated dataset
 
 The API exposes every task without authentication or per-user authorization. That is acceptable only within the documented local-demo boundary. It cannot safely serve multiple people or private academic data as deployed today.
 
@@ -40,35 +40,35 @@ The API exposes every task without authentication or per-user authorization. Tha
 
 ## Important design and implementation improvements
 
-### P2 — Mobile section navigation disappears
+### P2: Mobile section navigation disappears
 
 At widths up to 650 px the CSS hides the entire sidebar navigation. The 446 px view therefore has no visible jump links to tasks or insights, even though the page remains scrollable. The navigation is useful on wide screens but is not adapted for small screens.
 
 **Next step:** provide compact in-page navigation on mobile or make the important sections reachable from a persistent, clearly labelled control.
 
-### P2 — Layout forces a minimum 360 px viewport
+### P2: Layout forces a minimum 360 px viewport
 
 The body has `min-width: 360px` in the base and mobile styles. At 320 CSS pixels the page must overflow horizontally. WCAG reflow guidance includes testing at 320 CSS px for typical vertically scrolling content; validate the layout at that width and remove the forced minimum if it is not essential. [WCAG 2.2 Reflow](https://www.w3.org/TR/WCAG22/#reflow).
 
-### P2 — Users cannot edit a saved task
+### P2: Users cannot edit a saved task
 
 The UI supports adding, completing, and deleting tasks, but not correcting a title, subject, due date, or estimate. The README describes a create/read/update/delete API, but the only update is the completion toggle. Editing is a common recovery path after a plan changes.
 
 **Next step:** add an edit flow if user evidence supports maintaining task details; otherwise describe the API accurately as create/list/toggle/delete.
 
-### P2 — Tiny supporting labels weaken the mobile scan
+### P2: Tiny supporting labels weaken the mobile scan
 
 Some labels such as day counts remain 8 px, with other metadata commonly 9–10 px. They may be hard to read at the narrow size even where color contrast passes. Contrast alone does not make small text comfortable to read.
 
 **Next step:** prioritize readable type sizes for deadline and task metadata, then recheck the card layout at narrow widths and zoom.
 
-### P2 — CSS has no clear source of truth
+### P2: CSS has no clear source of truth
 
 `styles.css` is largely compressed into long one-line rules, then later overrides several original values, including the root font family. This makes the visual system difficult to understand and increases the chance that a future tweak fixes one viewport while breaking another.
 
 **Next step:** before a visual redesign, format and organize the stylesheet, remove superseded rules, and define a small set of color, spacing, type, and radius tokens. Keep component styles grouped by purpose.
 
-### P2 — Seeded data needs a demo identity
+### P2: Seeded data needs a demo identity
 
 The API silently seeds four example tasks when the database is empty. This helps a first launch look populated, but a user cannot tell whether the tasks are examples or their own, and there is no in-product reset/demo-data control.
 
@@ -96,7 +96,7 @@ The existing visual review checked text contrast for selected foreground/backgro
 - [GOV.UK Design System patterns](https://design-system.service.gov.uk/patterns/)
 - [OWASP API Security Top 10](https://owasp.org/projects/api-security-project)
 
-## Iteration follow-up — 7 October 2026
+## Iteration follow-up, 7 October 2026
 
 This section updates the initial findings above after the visual redesign. The prior findings describe the baseline and should be read with these resolutions:
 
@@ -108,7 +108,7 @@ This section updates the initial findings above after the visual redesign. The p
 
 Still open from the initial review: establish the target user/problem with evidence; decide whether the workload summary is enough or should support a real planning workflow; add a safe task recovery/edit path if users need it; identify sample data visibly; and keep the unauthenticated API local unless proper user identity and per-user authorization are designed.
 
-## Iteration follow-up — mobile and theme review — 11 October 2026
+## Iteration follow-up, mobile and theme review, 11 October 2026
 
 Reviewed the running preview at a 720 × 472 viewport and followed the Overview, My tasks, and Progress insights navigation in both themes.
 

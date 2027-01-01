@@ -1,3 +1,4 @@
+// 3D timer ring. Lazy-loaded; a CSS ring is shown when WebGL is unavailable.
 import React, { useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { DoubleSide } from 'three';
@@ -7,6 +8,7 @@ const COLORS = {
   dark: { accent: '#ff6a33', track: '#ffffff' },
 };
 
+/** The ring mesh: a track, a progress arc, and a bead that pulses while running. */
 function Ring({ progress, running, still, accent, track }) {
   const group = useRef();
   const bead = useRef();
@@ -45,6 +47,7 @@ function Ring({ progress, running, still, accent, track }) {
   </group>;
 }
 
+/** Canvas wrapper for the focus ring. */
 export default function FocusRing({ progress, running, still, theme }) {
   const colors = COLORS[theme] || COLORS.light;
   return <Canvas

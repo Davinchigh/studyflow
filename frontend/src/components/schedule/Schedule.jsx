@@ -1,8 +1,9 @@
+// Schedule section: agenda, coming tests, reminder settings, and timetable upload.
 import React, { useMemo, useRef, useState } from 'react';
 import { Bell, BellOff, CalendarPlus, GraduationCap, MapPin, Trash2, Upload, X } from 'lucide-react';
-import { apiFetch } from './api.js';
-import { ask } from './Confirm.jsx';
-import { sessionOf } from './reminders.js';
+import { apiFetch } from '../../api/client.js';
+import { ask } from '../Confirm.jsx';
+import { sessionOf } from '../../hooks/useReminders.js';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const KIND_LABEL = { class: 'Class', test: 'Test', event: 'Event' };
@@ -10,6 +11,7 @@ const localDate = (value) => new Date(`${value}T12:00:00`);
 const daysBetween = (from, to) => Math.round((localDate(to) - localDate(from)) / 86_400_000);
 const fmtDay = (value) => localDate(value).toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' });
 
+/** Today, Tomorrow, or a short weekday date. */
 function dayLabel(iso, todayIso) {
   const gap = daysBetween(todayIso, iso);
   if (gap === 0) return 'Today';
@@ -17,6 +19,7 @@ function dayLabel(iso, todayIso) {
   return fmtDay(iso);
 }
 
+/** How soon a test is, as today, tomorrow, or in N days. */
 function countdown(iso, todayIso) {
   const gap = daysBetween(todayIso, iso);
   return gap === 0 ? 'today' : gap === 1 ? 'tomorrow' : `in ${gap} days`;
@@ -48,6 +51,7 @@ async function shrinkPhoto(file) {
   }
 }
 
+/** Read a file as base64 without the data-URL prefix. */
 const readBase64 = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -79,6 +83,7 @@ async function prepareTimetable(file) {
 
 const EMPTY_FORM = (todayIso) => ({ kind: 'class', title: '', subject: '', weekday: (localDate(todayIso).getDay() + 6) % 7, date: todayIso, start_time: '09:00', end_time: '10:00', location: '' });
 
+/** Schedule section: week agenda, coming tests, reminder settings, and timetable upload. */
 export default function Schedule({ api, agenda, events, tasks, subjects, todayIso, subjectTone, reminders, onChanged, onError }) {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(() => EMPTY_FORM(todayIso));
@@ -109,6 +114,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
       return { ...event, sessions: sessions.length, sessionsDone: sessions.filter((task) => task.completed).length };
     }), [events, tasks, todayIso]);
 
+  /** Save a new or edited class, test, or event. */
   async function submit(event) {
     event.preventDefault();
     if (form.title.trim().length < 2) { setNote('Give it a name with at least two characters.'); return; }
@@ -134,6 +140,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
     }
   }
 
+  /** Import an .ics calendar file. */
   async function importFile(event, picked) {
     const file = picked || event.target.files?.[0];
     if (!picked) event.target.value = '';
@@ -151,6 +158,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
     }
   }
 
+  /** Read a timetable upload, or import it when the file is a calendar. */
   async function readPhoto(event) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -178,6 +186,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
   const editItem = (key, field) => (event) => setReview((current) => ({ ...current,
     items: current.items.map((item) => (item.key === key ? { ...item, [field]: event.target.type === 'checkbox' ? event.target.checked : event.target.value } : item)) }));
 
+  /** Add the timetable rows the student kept after review. */
   async function addReviewed() {
     const chosen = review.items.filter((item) => item.keep && item.title.trim().length >= 2 && item.start_time);
     if (!chosen.length) { setReview(null); return; }
@@ -200,6 +209,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
     }
   }
 
+  /** Remove a class, test, or event after the student confirms. */
   async function remove(item) {
     if (!(await ask(item.recurring ? `Remove “${item.title}” on ${WEEKDAYS[(localDate(item.date).getDay() + 6) % 7]}s from your timetable?` : `Remove “${item.title}”?`, { confirm: 'Remove', danger: true }))) return;
     try {
@@ -213,6 +223,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
 
   const set = (key) => (event) => setForm({ ...form, [key]: event.target.value });
 
+  /** Open the form with this agenda item's stored details. */
   function startEdit(item) {
     const event = events.find((entry) => entry.id === item.id);
     if (!event) return;
@@ -223,6 +234,7 @@ export default function Schedule({ api, agenda, events, tasks, subjects, todayIs
     setNote('');
     requestAnimationFrame(() => document.querySelector('.event-form input')?.focus());
   }
+  /** Close the add/edit form and clear its fields. */
   function closeForm() {
     setAdding(false);
     setEditingId(null);

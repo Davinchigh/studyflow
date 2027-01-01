@@ -23,6 +23,7 @@ class Row(dict):
 
 
 def _row_factory(cursor):
+    """Build sqlite-like rows from a Postgres cursor description."""
     names = [column.name for column in cursor.description or []]
     return lambda values: Row(zip(names, values))
 
@@ -36,11 +37,14 @@ def _open(url, **options):
 
 
 def _translate(sql):
+    """Rewrite SQLite SQL so Postgres can run the same statement."""
     sql = sql.replace("%", "%%").replace("?", "%s")
     return sql.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
 
 
 class Cursor:
+    """A thin wrapper so callers can read lastrowid after INSERT, as they do on SQLite."""
+
     def __init__(self, cursor, lastrowid=None):
         self._cursor = cursor
         self.lastrowid = lastrowid
@@ -57,6 +61,8 @@ class Cursor:
 
 
 class Connection:
+    """A Postgres connection that accepts the same execute() calls as sqlite3."""
+
     def __init__(self, url, schema, use_schema=True):
         # Client-side binding: works through Neon's pooler and lets Postgres type NULL parameters.
         self._db = _open(url, cursor_factory=psycopg.ClientCursor, row_factory=_row_factory)
@@ -65,6 +71,7 @@ class Connection:
             self.use_schema()
 
     def use_schema(self):
+        """Point this transaction at the workspace schema."""
         # SET LOCAL lasts for this transaction only, so a pooled server connection never
         # carries one workspace's search_path into another request.
         self._db.execute(f'SET LOCAL search_path TO "{self.schema}"')
@@ -93,6 +100,7 @@ class Connection:
         self.use_schema()
 
     def execute(self, sql, params=()):
+        """Run one statement. INSERT into a serial table also fills lastrowid."""
         match = _INSERT.match(sql)
         if match and match.group(1).lower() in _SERIAL_TABLES and "RETURNING" not in sql.upper():
             cursor = self._db.execute(_translate(sql) + " RETURNING id", params)
@@ -101,6 +109,7 @@ class Connection:
         return Cursor(self._db.execute(_translate(sql), params))
 
     def executemany(self, sql, rows):
+        """Run one statement for each row, matching sqlite3.executemany."""
         with self._db.cursor() as cursor:
             cursor.executemany(_translate(sql), rows)
 
@@ -114,21 +123,26 @@ class Connection:
         self._db.execute("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(%s))", (key,))
 
     def commit(self):
+        """Commit the current transaction."""
         self._db.commit()
 
     def rollback(self):
+        """Roll back the current transaction."""
         self._db.rollback()
 
     def close(self):
+        """Close the underlying Postgres connection."""
         self._db.close()
 
 
 def count_workspaces(url):
+    """How many workspace schemas exist in this database."""
     with _open(url) as db:
         return db.execute("SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name LIKE 'ws\\_%%'").fetchone()[0]
 
 
 def workspace_exists(url, schema):
+    """True when this workspace schema is already present."""
     with _open(url) as db:
         return db.execute("SELECT 1 FROM information_schema.schemata WHERE schema_name = %s", (schema,)).fetchone() is not None
 

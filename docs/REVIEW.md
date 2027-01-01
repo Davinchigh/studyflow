@@ -44,7 +44,7 @@ The app has no sign-in or per-user authorization. Keep it on localhost and use s
 - [OWASP REST Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html)
 - [Docker Compose startup order and health checks](https://docs.docker.com/compose/how-tos/startup-order)
 
-## Iteration follow-up — task maintenance
+## Iteration follow-up: task maintenance
 
 - Added an edit flow for task title, subject, due date, and estimated minutes through a validated `PUT /api/tasks/{id}` endpoint.
 - Added a confirmation before permanent task deletion to reduce accidental loss.
@@ -53,7 +53,7 @@ The app has no sign-in or per-user authorization. Keep it on localhost and use s
 
 The API remains a local, unauthenticated, single-user demo; the confirmation protects against misclicks but does not add a recovery path after deletion.
 
-## Iteration follow-up — interactive controls
+## Iteration follow-up: interactive controls
 
 - Connected the overview summary cards to the relevant task filters, the seven-day cards to date filters, and subject progress cards to subject filters.
 - Made today's plan rows toggle task completion, exposed task search on mobile, and added profile settings for the locally saved display name and theme.
@@ -61,7 +61,7 @@ The API remains a local, unauthenticated, single-user demo; the confirmation pro
 - The timer reset control appears only while a focus block needs action and confirms before discarding an unfinished or unsaved session.
 - The frontend production build completed. Manual browser checks covered the mobile search and due-soon filter, task dialog open/cancel, summary-card navigation/filtering, profile menu, theme toggle, and live API refresh. No task data was changed during these checks. A full timer-duration session was not rerun.
 
-## Iteration follow-up — recorded focus sessions
+## Iteration follow-up: recorded focus sessions
 
 - Added a SQLite-backed `focus_sessions` table and `POST /api/sessions` endpoint. A unique session key makes repeat submissions idempotent.
 - Completed timers save the focus block and task/subject snapshot; paused or reset blocks do not count as completed study time.

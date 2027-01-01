@@ -42,9 +42,13 @@ flowchart LR
     A -->|checks sign-in tokens| N
 ```
 
-The frontend owns interaction and presentation. FastAPI validates requests. When `DATABASE_URL` is set, each workspace is its own Postgres schema; otherwise it is its own SQLite file. A small adapter (`backend/app/pg.py`) lets the same queries run on both. The focus timer submits a session only when it reaches completion, and a unique session key makes a retry safe from duplicate recording. Insights keep estimated workload and recorded focus time as different measures.
+The web app is split into an API client, hooks that hold plan and account state, and presentational screens. FastAPI routes validate requests and call services. Services hold the study-planning rules. Data access opens SQLite or Postgres. When `DATABASE_URL` is set, each workspace is its own Postgres schema; otherwise it is its own SQLite file. A small adapter (`backend/app/pg.py`) lets the same queries run on both.
+
+The focus timer submits a session only when it reaches completion, and a unique session key makes a retry safe from duplicate recording. Insights keep estimated workload and recorded focus time as different measures.
 
 A new visitor's first page load sends several requests at once. On Postgres, setup takes an advisory lock first, then checks whether the schema exists, creates it only if needed and only then switches to it. If two requests still collide, it retries in a new transaction and logs a warning.
+
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for each module, what it owns, and why it is separate.
 
 ## Run it locally
 
@@ -84,6 +88,8 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+The API entry is still `app.main:app`. Routes, services, and data access live beside it under `backend/app/`.
+
 In a second terminal:
 
 ```bash
@@ -120,7 +126,12 @@ cd backend
 python -m unittest discover -s tests
 ```
 
-These cover workspace setup, sample data, separation between workspaces, the main task, focus session and study planning routes, calendar parsing, saved-plan access, claiming a plan, the rate limit and error handling. Sign-in token verification itself, the plain-text assistant and the web app have no automated tests yet.
+```bash
+cd frontend
+npm test
+```
+
+Backend tests cover workspace setup, sample data, separation between workspaces, the main task, focus session and study planning routes, calendar parsing, insight totals, command date parsing, timetable item cleaning, saved-plan access, claiming a plan, the rate limit and error handling. Sign-in token verification itself still has no automated tests. Frontend unit tests cover the date labels, task filters, and next-class helper. The production build is still `npm run build`.
 
 Locally the tests run on SQLite and the three Postgres tests are skipped. GitHub Actions runs the suite twice, once with a real Postgres so those tests run, and also builds the web app and the API's Docker image. A Postgres service in CI is not the same as Neon's connection pooler.
 
@@ -138,4 +149,4 @@ For a short walkthrough, see [the portfolio demo guide](./docs/PORTFOLIO_DEMO.md
 
 ---
 
-Built by [Benedict Frimpong Boateng](https://benedict-frimpong-boateng.vercel.app), with AI coding assistants (Claude Code) helping with parts of the implementation and review. Design decisions, testing and verification are mine.
+Built by [Benedict Frimpong Boateng](https://benedict-frimpong-boateng.vercel.app).

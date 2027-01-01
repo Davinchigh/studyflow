@@ -28,10 +28,12 @@ class Unavailable(Exception):
 
 
 def available() -> bool:
+    """True when a Gemini API key is set, so callers may try the model."""
     return bool(os.getenv("GEMINI_API_KEY", "").strip())
 
 
 def _post(model: str, body: dict) -> dict:
+    """Send one generateContent request and return the decoded JSON body."""
     request = urllib.request.Request(
         f"{API_ROOT}/{model}:generateContent",
         data=json.dumps(body).encode(),
@@ -43,6 +45,7 @@ def _post(model: str, body: dict) -> dict:
 
 
 def _text_of(result: dict) -> str:
+    """The model's answer text, skipping any thought parts."""
     candidates = result.get("candidates") or []
     if not candidates:
         raise ValueError("no candidates")
@@ -109,6 +112,7 @@ Rules:
 
 
 def plan_commands(message: str, today: date, subjects, tasks, events) -> dict:
+    """Ask Gemini to turn a free-text message into StudyFlow commands and a short reply."""
     context = (
         f"Today is {planner.WEEKDAYS[today.weekday()].capitalize()} {today.isoformat()}.\n"
         f"Existing subjects: {', '.join(subjects[:30]) or 'none'}.\n"
@@ -157,6 +161,7 @@ Reply only with JSON that matches the schema.
 
 
 def read_timetable(image_b64: str, mime: str, today: date) -> dict:
+    """Ask Gemini to read classes and tests from a photo, PDF, or text timetable."""
     ask = {"text": f"Today is {today.isoformat()}. Read every class and exam in this timetable."}
     if mime.startswith("text/"):
         # Text files go in as text: it's what every model accepts, and it's cheaper.

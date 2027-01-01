@@ -1,11 +1,13 @@
+// Chat panel that sends plain-text plan changes to the API and offers undo.
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquareText, SendHorizontal, Undo2, X } from 'lucide-react';
-import { apiFetch } from './api.js';
+import { apiFetch } from '../api/client.js';
 
 const STORE = 'studyflow-assistant';
 const GREETING = { from: 'bot', text: 'Tell me what’s coming up, the way you’d say it to a friend. For example: “I’ve got an economics essay due Friday and a stats exam next Tuesday at 2.” I’ll add it to your plan.' };
 const SUGGESTIONS = ['What’s today', 'What’s next', 'This week', 'Help'];
 
+/** Floating assistant. Sends a message, shows the reply, and reloads the plan after a change. */
 export default function Assistant({ api, onChanged }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState(() => {
@@ -27,6 +29,7 @@ export default function Assistant({ api, onChanged }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
+  /** Send one message and append the reply. Reloads the plan when it changed. */
   async function send(text) {
     const message = text.trim();
     if (!message || busy) return;

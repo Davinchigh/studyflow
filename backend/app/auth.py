@@ -13,10 +13,11 @@ _origin = "{0.scheme}://{0.netloc}".format(urlparse(NEON_AUTH_URL)) if NEON_AUTH
 
 
 class InvalidToken(Exception):
-    pass
+    """The Authorization header is present but the token cannot be trusted."""
 
 
 def enabled() -> bool:
+    """True when NEON_AUTH_URL is set, so the API can check sign-in tokens."""
     return _jwks is not None
 
 

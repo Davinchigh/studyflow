@@ -1,4 +1,4 @@
-# Direction contract — StudyFlow app (Operate)
+# Direction contract: StudyFlow app (Operate)
 
 Development-only. Never copy into source or shipped assets.
 
@@ -13,6 +13,6 @@ Chosen by the user from three directions: **Departure board**, raised by the *Qu
 
 **FIRST VIEWPORT.** Board header (brand, nav, live clock, theme, profile). Below, the "Next departure" panel: status chip, subject route bar, task title at display size, due/planned/studied figures, Start focus (orange) and Mark done; on the right a large tabular countdown with a linear progress rule. Under it one status line of figures (overdue, today, next 3 days, planned left, studied this week), each a filter link. The board's first rows start above the fold on desktop.
 
-**FORM.** Departure board, position 1 of 3 on the presented list. Raise from *Quiet studio*: generous spacing, a single accent doing real work, no ornament the timetable does not need. seed: none (unavailable) — impeccable's concept-seed was blocked by the session's permission policy; the direction was chosen by the user from a hand-built round.
+**FORM.** Departure board, position 1 of 3 on the presented list. Raise from *Quiet studio*: generous spacing, a single accent doing real work, no ornament the timetable does not need. The direction was chosen by the user from a hand-built round.
 
 **FINISH.** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

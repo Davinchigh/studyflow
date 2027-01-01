@@ -1,8 +1,8 @@
-# Design — StudyFlow "Departure board, in glass"
+# Design: StudyFlow "Departure board, in glass"
 
 A study week read like a printed transit timetable. Every task is a departure with a **planned** (scheduled) and a **studied** (actual) time. Source of truth for tokens: `frontend/src/styles.css` (`:root` and `[data-theme="dark"]`).
 
-> **2026-11-12 update — materials.** The board now floats as liquid glass over a live sky. The structure, type, signal orange, route colours and Planned-vs-Studied mechanism below are unchanged; surfaces changed from solid ink/paper to glass. Where this note and the older sections disagree about surfaces, this note wins.
+> **2026-11-12 update: materials.** The board now floats as liquid glass over a live sky. The structure, type, signal orange, route colours and Planned-vs-Studied mechanism below are unchanged; surfaces changed from solid ink/paper to glass. Where this note and the older sections disagree about surfaces, this note wins.
 >
 > - **Sky:** `frontend/src/three/Backdrop.jsx`, ShaderGradient (`@shadergradient/react` 2.4.20) on React Three Fiber 9, "Halo" plane geometry, `uSpeed` 0.12. Light: peach corner `#efbca7`, ice flank `#cbd9f4`, pale band `#f1eff9`, no grain. Dark: ember corner `#a8694f`, ink flank `#1f2c48`, harbour-teal band `#3f6f8a`, grain on. A CSS radial-gradient fallback in the same colours paints first; the canvas is lazy-loaded and fades in.
 > - **Glass:** tokens `--glass`, `--glass-thick`, `--glass-sheen`, `--glass-rim`, `--glass-edge`, `--glass-shadow(-thick)`. Blur 18px (30px for the Now slab, dialog and phone tab bar). In Chromium an SVG `#liquid-glass` displacement filter refracts the live sky (the liquid-glass-js effect model, rebuilt to work over moving content); other browsers get frosted glass.

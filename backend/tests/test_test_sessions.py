@@ -7,17 +7,17 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from test_routes_and_planner import call  # sets up the temporary database first
-from app import main
+from app import config, db as database_mod, middleware
 
 TODAY = date.today()
 FIRST, SECOND = TODAY + timedelta(days=6), TODAY + timedelta(days=5)
 
 
-@unittest.skipIf(main.DATABASE_URL, "route tests use the local SQLite mode")
+@unittest.skipIf(config.DATABASE_URL, "route tests use the local SQLite mode")
 class SameNamedTestTests(unittest.TestCase):
     def setUp(self):
         self.workspace = uuid.uuid4().hex
-        main._hits.clear()
+        middleware._hits.clear()
         self.assertEqual(self.api("POST", "/api/plan/clear")[0], 200)
 
     def api(self, method, path, body=None):
@@ -85,7 +85,7 @@ class SameNamedTestTests(unittest.TestCase):
         self.assertEqual([t["event_id"] for t in self.api("GET", "/api/tasks")[1]], [events[0]["id"]] * 3)
 
 
-@unittest.skipIf(main.DATABASE_URL, "the Postgres version is in test_postgres_setup.py")
+@unittest.skipIf(config.DATABASE_URL, "the Postgres version is in test_postgres_setup.py")
 class OldPlanTests(unittest.TestCase):
     def test_a_plan_saved_before_the_link_keeps_its_rows_and_gains_it(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -105,7 +105,7 @@ class OldPlanTests(unittest.TestCase):
             db.commit()
             db.close()
             for _ in range(2):  # a second start changes nothing
-                main._create_workspace(path, seed=False)
+                database_mod._create_workspace(path, seed=False)
             db = sqlite3.connect(path)
             self.assertEqual([row[0] for row in db.execute("SELECT event_id FROM study_tasks ORDER BY id")], [1, 1, 1, None])
             db.close()
